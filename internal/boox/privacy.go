@@ -122,9 +122,9 @@ func (s Service) privacyFacts(ctx context.Context) (web.BOOXPrivacy, error) {
 	}
 	if s.Resolver != nil {
 		snap := s.Resolver.Snapshot()
-		f := &web.BOOXResolverFacts{Hostname: snap.Hostname, Queries: snap.Queries, Blocked: snap.Blocked}
+		f := &web.BOOXResolverFacts{Hostname: snap.Hostname, Queries: int64(snap.Queries), Blocked: int64(snap.Blocked)}
 		for _, n := range snap.Names {
-			f.Names = append(f.Names, web.BOOXNameCount{Name: n.Name, Count: n.Count})
+			f.Names = append(f.Names, web.BOOXNameCount{Name: n.Name, Count: int64(n.Count)})
 		}
 		out.Resolver = f
 	}

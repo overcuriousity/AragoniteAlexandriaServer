@@ -66,14 +66,14 @@ type BOOXDataPath struct {
 // BOOXResolverFacts are the blocker resolver's counters.
 type BOOXResolverFacts struct {
 	Hostname         string
-	Queries, Blocked uint64
+	Queries, Blocked int64
 	Names            []BOOXNameCount
 }
 
 // BOOXNameCount is a blocked name and how often it was asked for.
 type BOOXNameCount struct {
 	Name  string
-	Count uint64
+	Count int64
 }
 
 // BOOXDevices is the BOOX column of Settings → Devices.
