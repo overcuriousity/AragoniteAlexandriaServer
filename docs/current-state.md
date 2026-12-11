@@ -6,12 +6,16 @@ Updated 2026-12-11. Work continues on `main`. The Server port resumed on
 ## 2026-12-11 — BOOX privacy hardening (branch `privacy-hardening`, not deployed)
 
 Alexandria now answers BOOX's log host (`/api/v1/boox/log-sink`, `204`, discarded) and data
-host (`/api/v1/boox/data`, `404`, method and path recorded, at most 100, shown in Settings →
-Devices → BOOX privacy). Per-device firmware and shop allowances are stored
+host (`/api/v1/boox/data`, `404`, method and path recorded, at most 100 with a new path
+replacing the oldest `last_seen`, shown in Settings → Devices → BOOX privacy, kept out of
+the unknown-request log). Per-device firmware and shop allowances are stored
 (`PUT /api/v1/boox/device/access`, migration **0046**); revoke and re-enrollment close them.
 An optional DNS-over-TLS resolver (`ALEXANDRIA_BOOX_RESOLVER_*`, Compose overlay
 `deploy/compose/boox-resolver.yml`, roles `gateway`/`all`) refuses `boox.com` unless an
 allowance is open; `GET /api/v1/boox/device/endpoints` carries `resolverHost` when it runs.
+It loads its certificate pair before `library.Open` (a bad pair stops startup), refuses a
+block list that normalises to nothing, logs certificate reload warnings through the server
+logger, and tries the upstream that answered last first.
 Guide: [Connect BOOX Tablets](guide/boox.md). PowerSync 0.5.0 is the matching app.
 Status: nothing deployed or pushed; tablet checks are still pending (see Part C of the
 privacy plan, `.superpowers/sdd/2026-12-11-boox-privacy-plan/`). Deploy the server before

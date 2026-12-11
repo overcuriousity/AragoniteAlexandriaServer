@@ -238,13 +238,13 @@ func TestForwardPassesAnswerThrough(t *testing.T) {
 		t.Fatalf("answer %v", resp.Answer)
 	}
 
-	r2 := newResolver(t, Config{Upstreams: []string{closedPort(t), up.addr}}, nil)
+	r2 := newResolver(t, Config{Upstreams: []string{closedPort(t), up.addr}, Block: []string{"boox.com"}}, nil)
 	resp = r2.Answer(ctx, query("second.example.", dns.TypeA))
 	if resp.Rcode != dns.RcodeSuccess || len(resp.Answer) != 1 {
 		t.Fatalf("fallback: rcode %d answer %v", resp.Rcode, resp.Answer)
 	}
 
-	r3 := newResolver(t, Config{Upstreams: []string{closedPort(t), closedPort(t)}}, nil)
+	r3 := newResolver(t, Config{Upstreams: []string{closedPort(t), closedPort(t)}, Block: []string{"boox.com"}}, nil)
 	q = query("dead.example.", dns.TypeA)
 	resp = r3.Answer(ctx, q)
 	if resp.Rcode != dns.RcodeServerFailure || resp.Id != q.Id {
@@ -254,6 +254,10 @@ func TestForwardPassesAnswerThrough(t *testing.T) {
 
 func TestMalformedQueries(t *testing.T) {
 	r := newResolver(t, Config{Upstreams: []string{"127.0.0.1:1"}, Block: []string{"boox.com"}}, nil)
+	r.exchange = func(context.Context, *dns.Msg, Upstream) (*dns.Msg, error) {
+		t.Error("a malformed query reached the upstream")
+		return nil, errors.New("unexpected")
+	}
 	empty := new(dns.Msg)
 	empty.Id = 7
 	two := query("a.example.", dns.TypeA)
@@ -263,6 +267,121 @@ func TestMalformedQueries(t *testing.T) {
 		if resp.Rcode != dns.RcodeFormatError || resp.Id != q.Id {
 			t.Errorf("case %d: rcode %d id %d", i, resp.Rcode, resp.Id)
 		}
+	}
+	notify := query("example.org.", dns.TypeSOA)
+	notify.Opcode = dns.OpcodeNotify
+	if resp := r.Answer(context.Background(), notify); resp.Rcode != dns.RcodeNotImplemented || resp.Id != notify.Id {
+		t.Errorf("NOTIFY: rcode %d id %d, want NOTIMP id %d", resp.Rcode, resp.Id, notify.Id)
+	}
+}
+
+func TestEmptyBlockListIsRejected(t *testing.T) {
+	for _, block := range [][]string{nil, {"."}, {" ", ""}, {" . ", ".."}} {
+		if _, err := New(Config{Upstreams: []string{"127.0.0.1:1"}, Block: block}, nil); err == nil {
+			t.Errorf("New with block %q succeeded", block)
+		}
+	}
+	if _, err := New(Config{Upstreams: []string{"127.0.0.1:1"}, Block: []string{".", " .boox.com. "}}, nil); err != nil {
+		t.Fatalf("a block list with one real suffix: %v", err)
+	}
+}
+
+func TestFailoverRemembersLastGoodUpstream(t *testing.T) {
+	r := newResolver(t, Config{Upstreams: []string{"192.0.2.10", "192.0.2.11", "192.0.2.12"}, Block: []string{"boox.com"}}, nil)
+	var mu sync.Mutex
+	var tried []string
+	dead := map[string]bool{"192.0.2.10:53": true}
+	r.exchange = func(_ context.Context, m *dns.Msg, u Upstream) (*dns.Msg, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		tried = append(tried, u.Addr)
+		if dead[u.Addr] {
+			return nil, errors.New("timeout")
+		}
+		resp := new(dns.Msg)
+		resp.SetReply(m)
+		return resp, nil
+	}
+	ask := func(want ...string) {
+		t.Helper()
+		mu.Lock()
+		tried = nil
+		mu.Unlock()
+		q := query("example.org.", dns.TypeA)
+		resp := r.Answer(context.Background(), q)
+		mu.Lock()
+		defer mu.Unlock()
+		if resp.Rcode != dns.RcodeSuccess || resp.Id != q.Id {
+			t.Fatalf("rcode %d id %d", resp.Rcode, resp.Id)
+		}
+		if strings.Join(tried, ",") != strings.Join(want, ",") {
+			t.Fatalf("tried %v, want %v", tried, want)
+		}
+	}
+	ask("192.0.2.10:53", "192.0.2.11:53")
+	ask("192.0.2.11:53") // the dead first upstream is skipped now
+	ask("192.0.2.11:53")
+	mu.Lock()
+	dead = map[string]bool{"192.0.2.11:53": true}
+	mu.Unlock()
+	ask("192.0.2.11:53", "192.0.2.10:53") // then the rest in configured order
+	ask("192.0.2.10:53")
+}
+
+// TestTruncatedUDPRetriesOverTCP uses an upstream that answers UDP with TC
+// set and no records, and TCP with the full answer, on the same port.
+func TestTruncatedUDPRetriesOverTCP(t *testing.T) {
+	var pc net.PacketConn
+	var ln net.Listener
+	for i := 0; i < 20 && pc == nil; i++ {
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p, err := net.ListenPacket("udp", l.Addr().String()); err == nil {
+			pc, ln = p, l
+		} else {
+			_ = l.Close()
+		}
+	}
+	if pc == nil {
+		t.Fatal("no port free for both UDP and TCP")
+	}
+	var mu sync.Mutex
+	var udpSeen, tcpSeen int
+	handler := func(tcp bool) dns.Handler {
+		return dns.HandlerFunc(func(w dns.ResponseWriter, q *dns.Msg) {
+			m := new(dns.Msg)
+			m.SetReply(q)
+			mu.Lock()
+			if tcp {
+				tcpSeen++
+				m.Answer = append(m.Answer, upstreamRR(q.Question[0].Name))
+			} else {
+				udpSeen++
+				m.Truncated = true
+			}
+			mu.Unlock()
+			_ = w.WriteMsg(m)
+		})
+	}
+	for _, srv := range []*dns.Server{{PacketConn: pc, Handler: handler(false)}, {Listener: ln, Handler: handler(true)}} {
+		started := make(chan struct{})
+		srv.NotifyStartedFunc = func() { close(started) }
+		go func() { _ = srv.ActivateAndServe() }()
+		<-started
+		t.Cleanup(func() { _ = srv.Shutdown() })
+	}
+	r := newResolver(t, Config{Upstreams: []string{ln.Addr().String()}, Block: []string{"boox.com"}}, nil)
+	q := query("big.example.", dns.TypeA)
+	resp := r.Answer(context.Background(), q)
+	if resp.Rcode != dns.RcodeSuccess || resp.Truncated || len(resp.Answer) != 1 || resp.Id != q.Id {
+		t.Fatalf("rcode %d tc %v answer %v id %d", resp.Rcode, resp.Truncated, resp.Answer, resp.Id)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if udpSeen != 1 || tcpSeen != 1 {
+		t.Fatalf("udp %d tcp %d, want 1 each", udpSeen, tcpSeen)
 	}
 }
 
@@ -324,8 +443,11 @@ func TestCountersAndBoundedNames(t *testing.T) {
 	}
 	reg := prometheus.NewRegistry()
 	reg.MustRegister(r.Collectors()...)
+	mfs, err := reg.Gather()
+	if err != nil {
+		t.Fatal(err)
+	}
 	for name, want := range map[string]float64{"alexandria_boox_dns_queries_total": 300, "alexandria_boox_dns_blocked_total": 300} {
-		mfs, _ := reg.Gather()
 		found := false
 		for _, mf := range mfs {
 			if mf.GetName() == name {

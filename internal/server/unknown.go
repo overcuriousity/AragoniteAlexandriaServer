@@ -13,6 +13,8 @@ import (
 // before routing them, and 403 on WebDAV methods, a CalDAV client's refusals), so stray BOOX cloud traffic shows up. It records the method, a masked
 // path and whether credentials were attached; never header values, cookies,
 // bodies or query strings. Each request shape is logged at most once an hour.
+// The BOOX data host is left out: its 404s are deliberate. (The BOOX log
+// sink answers 204, so it is never logged either.)
 type unknownRequests struct {
 	logger *slog.Logger
 	mu     sync.Mutex
@@ -87,7 +89,14 @@ func maskPath(p string) string {
 
 var webDAVMethods = map[string]bool{"PROPFIND": true, "PROPPATCH": true, "REPORT": true, "MKCALENDAR": true, "MKCOL": true, "PUT": true, "DELETE": true, "MOVE": true, "COPY": true}
 
+// booxDataHostPath is the stand-in for BOOX's data host (internal/boox): it
+// answers 404 on purpose and records its own paths, so it is not "unknown".
+const booxDataHostPath = "/api/v1/boox/data"
+
 func unanswered(r *http.Request, status int) bool {
+	if p := r.URL.Path; p == booxDataHostPath || strings.HasPrefix(p, booxDataHostPath+"/") {
+		return false
+	}
 	switch status {
 	case http.StatusNotFound, http.StatusMethodNotAllowed, http.StatusNotImplemented:
 		return true

@@ -36,7 +36,9 @@ func (s Service) dataHost(w http.ResponseWriter, r *http.Request) {
 	reply(w, 404, map[string]any{"code": -1, "result_code": -1, "error": "Not Found"})
 }
 
-// recordDataPath is best effort; failures never change the answer.
+// recordDataPath is best effort; failures never change the answer. The
+// table holds at most maxDataPaths rows (concurrent inserts may overshoot
+// briefly); a new path replaces the row with the oldest last_seen.
 func (s Service) recordDataPath(ctx context.Context, method, path string) {
 	if len(method) < 1 || len(method) > maxDataMethod || s.DB == nil {
 		return
@@ -54,7 +56,15 @@ func (s Service) recordDataPath(ctx context.Context, method, path string) {
 	if n, err := res.RowsAffected(); err != nil || n > 0 {
 		return
 	}
-	_, _ = s.DB.ExecContext(ctx, `INSERT INTO boox_data_path(method,path) SELECT $1,$2 WHERE (SELECT count(*) FROM boox_data_path) < $3 ON CONFLICT DO NOTHING`, method, path, maxDataPaths)
+	// A full table makes room by dropping the row seen longest ago, so junk
+	// requests can't keep later paths out for good.
+	_, _ = s.DB.ExecContext(ctx, `WITH evicted AS (
+  DELETE FROM boox_data_path WHERE (method,path) IN (
+    SELECT method,path FROM boox_data_path ORDER BY last_seen, method, path
+    LIMIT greatest((SELECT count(*) FROM boox_data_path) - $3 + 1, 0))
+  AND NOT EXISTS (SELECT 1 FROM boox_data_path WHERE method=$1 AND path=$2)
+  RETURNING 1)
+INSERT INTO boox_data_path(method,path) VALUES ($1,$2) ON CONFLICT DO NOTHING`, method, path, maxDataPaths)
 }
 
 func (s Service) dataPaths(ctx context.Context) ([]DataPath, error) {

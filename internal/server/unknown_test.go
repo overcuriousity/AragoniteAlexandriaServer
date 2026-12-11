@@ -44,11 +44,14 @@ func TestUnknownRequestsAreLoggedOnceWithoutSecrets(t *testing.T) {
 	send(g.spc.Handler, "/anything", false)
 	send(g.main.Handler, "/api/1/needs-login", false)
 	send(g.main.Handler, "/jobs", false)
+	send(g.main.Handler, "/api/v1/boox/data/api/firmware/update", false)
+	send(g.main.Handler, "/api/v1/boox/data", false)
+	send(g.main.Handler, "/api/v1/boox/log-sink/upload", false)
 	dav := httptest.NewRequest("PROPFIND", "/caldav/other/", nil)
 	dav.Header.Set("Depth", "infinity")
 	g.main.Handler.ServeHTTP(httptest.NewRecorder(), dav)
 	log := out.String()
-	for _, secret := range []string{"synthetic-secret-token", "synthetic-cookie", "Go103", "Palma2", "5f2b9c0e8d7a4b1c9e3f6a2d1b0c7e8f", "/known"} {
+	for _, secret := range []string{"synthetic-secret-token", "synthetic-cookie", "Go103", "Palma2", "5f2b9c0e8d7a4b1c9e3f6a2d1b0c7e8f", "/known", "/api/v1/boox/data", "/api/v1/boox/log-sink"} {
 		if strings.Contains(log, secret) {
 			t.Errorf("log contains %q:\n%s", secret, log)
 		}

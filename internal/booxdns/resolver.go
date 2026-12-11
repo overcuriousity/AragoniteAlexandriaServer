@@ -7,11 +7,14 @@ package booxdns
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/miekg/dns"
@@ -30,10 +33,12 @@ const (
 )
 
 // Config holds the resolver settings. ListenAddr, CertFile and KeyFile are
-// used by the DoT listener.
+// used by the DoT listener. Logger receives certificate reload warnings
+// (slog.Default when nil).
 type Config struct {
 	Hostname, ListenAddr, CertFile, KeyFile    string
 	Upstreams, Block, FirmwareAllow, ShopAllow []string
+	Logger                                     *slog.Logger
 }
 
 // Access reports whether the firmware and shop allowances are open. An error
@@ -61,6 +66,11 @@ type Resolver struct {
 	firmware  map[string]bool
 	shop      map[string]bool
 	access    Access
+	certs     *certReloader // set by New when CertFile or KeyFile is given
+
+	// lastGood is the index of the upstream that answered last; forward
+	// tries it first.
+	lastGood atomic.Int32
 
 	// Test seams.
 	exchange func(ctx context.Context, m *dns.Msg, u Upstream) (*dns.Msg, error)
@@ -84,8 +94,14 @@ type Resolver struct {
 }
 
 // New builds a resolver. With no Upstreams it forwards to the host's system
-// resolvers. A nil access keeps every allowance closed.
+// resolvers. A nil access keeps every allowance closed. A block list that
+// normalises to nothing is an error, so the resolver never silently becomes a
+// plain forwarder. When CertFile or KeyFile is set the certificate pair is
+// loaded here, so a missing or invalid pair fails before anything listens.
 func New(cfg Config, access Access) (*Resolver, error) {
+	if cfg.Logger == nil {
+		cfg.Logger = slog.Default()
+	}
 	r := &Resolver{
 		cfg:      cfg,
 		block:    normaliseList(cfg.Block),
@@ -108,6 +124,9 @@ func New(cfg Config, access Access) (*Resolver, error) {
 			Help: fmt.Sprintf("Blocked DNS queries per name (first %d names, then %q).", maxNames, otherName),
 		}, []string{"name"}),
 	}
+	if len(r.block) == 0 {
+		return nil, errors.New("booxdns: the block list is empty")
+	}
 	if len(cfg.Upstreams) == 0 {
 		ups, err := systemUpstreams()
 		if err != nil {
@@ -121,6 +140,13 @@ func New(cfg Config, access Access) (*Resolver, error) {
 			return nil, err
 		}
 		r.upstreams = append(r.upstreams, u)
+	}
+	if cfg.CertFile != "" || cfg.KeyFile != "" {
+		certs, err := newCertReloader(cfg.CertFile, cfg.KeyFile, cfg.Logger)
+		if err != nil {
+			return nil, err
+		}
+		r.certs = certs
 	}
 	return r, nil
 }
@@ -226,18 +252,38 @@ func (r *Resolver) countBlocked(name string) {
 	r.mNames.WithLabelValues(label).Inc()
 }
 
-// forward tries each upstream in order with a copy of q and returns the first
-// reply, carrying q's Id.
+// forward sends a copy of q to the upstream that answered last, then to the
+// others in configured order, and returns the first reply, carrying q's Id.
+// Remembering the last good upstream keeps a dead first upstream from
+// costing a timeout on every query.
 func (r *Resolver) forward(ctx context.Context, q *dns.Msg) *dns.Msg {
-	for _, u := range r.upstreams {
+	first := int(r.lastGood.Load())
+	if first >= len(r.upstreams) {
+		first = 0
+	}
+	try := func(i int) *dns.Msg {
 		m := q.Copy()
 		m.Id = dns.Id()
-		resp, err := r.exchange(ctx, m, u)
+		resp, err := r.exchange(ctx, m, r.upstreams[i])
 		if err != nil || resp == nil {
-			continue
+			return nil
 		}
+		r.lastGood.Store(int32(i))
 		resp.Id = q.Id
 		return resp
+	}
+	if len(r.upstreams) > 0 {
+		if resp := try(first); resp != nil {
+			return resp
+		}
+	}
+	for i := range r.upstreams {
+		if i == first {
+			continue
+		}
+		if resp := try(i); resp != nil {
+			return resp
+		}
 	}
 	return reply(q, dns.RcodeServerFailure)
 }

@@ -51,32 +51,73 @@ func TestDataHostAnswers404AndRecordsPathOnly(t *testing.T) {
 
 func TestDataPathsAreBounded(t *testing.T) {
 	s := testService(t)
-	for i := 0; i < 105; i++ {
+	ctx := context.Background()
+	for i := 0; i < 100; i++ {
 		request(t, s, "GET", fmt.Sprintf("/api/v1/boox/data/p%d", i), nil, nil)
 	}
-	rows, err := s.dataPaths(context.Background())
-	if err != nil || len(rows) != 100 {
-		t.Fatal(len(rows), err)
+	// Spread last_seen so p0 is the oldest, p99 the newest.
+	if _, err := s.DB.ExecContext(ctx, `UPDATE boox_data_path SET last_seen = now() - interval '1 hour' + substring(path from 3)::int * interval '1 second'`); err != nil {
+		t.Fatal(err)
 	}
-	request(t, s, "GET", "/api/v1/boox/data/p0", nil, nil)
-	rows, _ = s.dataPaths(context.Background())
-	for _, r := range rows {
-		if r.Path == "/p0" && r.Hits != 2 {
-			t.Fatal(r)
+	request(t, s, "GET", "/api/v1/boox/data/p0", nil, nil) // p0 is now the newest; p1 the oldest
+	byPath := func() map[string]DataPath {
+		t.Helper()
+		rows, err := s.dataPaths(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(rows) != 100 {
+			t.Fatalf("%d rows, want 100", len(rows))
+		}
+		m := map[string]DataPath{}
+		for _, r := range rows {
+			m[r.Path] = r
+		}
+		return m
+	}
+	rows := byPath()
+	if rows["/p0"].Hits != 2 {
+		t.Fatal(rows["/p0"])
+	}
+	// A new path replaces the row seen longest ago.
+	request(t, s, "GET", "/api/v1/boox/data/new", nil, nil)
+	rows = byPath()
+	if _, ok := rows["/new"]; !ok {
+		t.Fatal("new path not recorded in a full table")
+	}
+	if _, ok := rows["/p1"]; ok {
+		t.Fatal("oldest row /p1 not evicted")
+	}
+	if rows["/p0"].Hits != 2 || rows["/p2"].Hits != 1 {
+		t.Fatal(rows["/p0"], rows["/p2"])
+	}
+	// Repeating a recorded path evicts nothing.
+	request(t, s, "GET", "/api/v1/boox/data/new", nil, nil)
+	rows = byPath()
+	if rows["/new"].Hits != 2 || rows["/p2"].Hits != 1 {
+		t.Fatal(rows["/new"], rows["/p2"])
+	}
+	for i := 0; i < 5; i++ {
+		request(t, s, "GET", fmt.Sprintf("/api/v1/boox/data/more%d", i), nil, nil)
+	}
+	rows = byPath()
+	for _, gone := range []string{"/p2", "/p3", "/p4", "/p5", "/p6"} {
+		if _, ok := rows[gone]; ok {
+			t.Fatalf("%s survived; the oldest rows go first", gone)
 		}
 	}
 	s2 := testService(t)
 	request(t, s2, "GET", "/api/v1/boox/data/"+strings.Repeat("a", 300), nil, nil)
-	rows, _ = s2.dataPaths(context.Background())
-	if len(rows) != 1 || len(rows[0].Path) != 200 {
-		t.Fatal(rows)
+	list, _ := s2.dataPaths(context.Background())
+	if len(list) != 1 || len(list[0].Path) != 200 {
+		t.Fatal(list)
 	}
 	if w := request(t, s2, "ELEVENCHARS", "/api/v1/boox/data/m", nil, nil); w.Code != http.StatusNotFound {
 		t.Fatal(w.Code)
 	}
-	rows, _ = s2.dataPaths(context.Background())
-	if len(rows) != 1 {
-		t.Fatal(rows)
+	list, _ = s2.dataPaths(context.Background())
+	if len(list) != 1 {
+		t.Fatal(list)
 	}
 }
 
@@ -208,7 +249,7 @@ func TestDevicesShowsPrivacyFacts(t *testing.T) {
 	if got.Privacy.Resolver != nil {
 		t.Fatal("resolver without s.Resolver")
 	}
-	r, err := booxdns.New(booxdns.Config{Hostname: "dns.example.test", Upstreams: []string{"9.9.9.9"}}, nil)
+	r, err := booxdns.New(booxdns.Config{Hostname: "dns.example.test", Upstreams: []string{"9.9.9.9"}, Block: []string{"boox.com"}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -3,6 +3,7 @@ package booxdns
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -24,12 +25,13 @@ const (
 var listening = func(net.Addr) {}
 
 // Run serves DNS-over-TLS on the configured ListenAddr until ctx is
-// cancelled, then returns nil. A missing or invalid certificate pair fails
-// at once; later the pair is reloaded when the files change.
+// cancelled, then returns nil. The certificate pair was loaded by New;
+// without one Run fails at once. Later the pair is reloaded when the files
+// change.
 func (r *Resolver) Run(ctx context.Context) error {
-	certs, err := newCertReloader(r.cfg.CertFile, r.cfg.KeyFile)
-	if err != nil {
-		return err
+	certs := r.certs
+	if certs == nil {
+		return errors.New("booxdns: no certificate configured")
 	}
 	addr := r.cfg.ListenAddr
 	if addr == "" {
@@ -72,6 +74,7 @@ func (r *Resolver) Run(ctx context.Context) error {
 // the last good pair and retries at the next check.
 type certReloader struct {
 	certFile, keyFile string
+	logger            *slog.Logger
 	now               func() time.Time
 
 	mu              sync.Mutex
@@ -80,8 +83,8 @@ type certReloader struct {
 	checked         time.Time
 }
 
-func newCertReloader(certFile, keyFile string) (*certReloader, error) {
-	c := &certReloader{certFile: certFile, keyFile: keyFile, now: time.Now}
+func newCertReloader(certFile, keyFile string, logger *slog.Logger) (*certReloader, error) {
+	c := &certReloader{certFile: certFile, keyFile: keyFile, logger: logger, now: time.Now}
 	certMod, keyMod, err := c.mtimes()
 	if err != nil {
 		return nil, fmt.Errorf("booxdns: certificate: %w", err)
@@ -117,7 +120,7 @@ func (c *certReloader) GetCertificate(*tls.ClientHelloInfo) (*tls.Certificate, e
 	c.checked = now
 	certMod, keyMod, err := c.mtimes()
 	if err != nil {
-		slog.Default().Warn("BOOX resolver certificate reload failed", "error_code", "certificate_unreadable")
+		c.logger.Warn("BOOX resolver certificate reload failed", "error_code", "certificate_unreadable")
 		return c.cert, nil
 	}
 	if certMod.Equal(c.certMod) && keyMod.Equal(c.keyMod) {
@@ -125,7 +128,7 @@ func (c *certReloader) GetCertificate(*tls.ClientHelloInfo) (*tls.Certificate, e
 	}
 	cert, err := tls.LoadX509KeyPair(c.certFile, c.keyFile)
 	if err != nil {
-		slog.Default().Warn("BOOX resolver certificate reload failed", "error_code", "certificate_invalid")
+		c.logger.Warn("BOOX resolver certificate reload failed", "error_code", "certificate_invalid")
 		return c.cert, nil
 	}
 	c.cert, c.certMod, c.keyMod = &cert, certMod, keyMod

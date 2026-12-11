@@ -1,6 +1,7 @@
 package booxdns
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -9,10 +10,12 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"log/slog"
 	"math/big"
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -108,10 +111,26 @@ func TestDoTEndToEnd(t *testing.T) {
 	}
 }
 
-func TestRunFailsWithoutValidCertificate(t *testing.T) {
+// A missing or invalid pair fails in New, before anything listens.
+func TestNewFailsWithoutValidCertificate(t *testing.T) {
 	dir := t.TempDir()
-	r := newResolver(t, Config{Hostname: "resolver.test", ListenAddr: "127.0.0.1:0",
-		CertFile: filepath.Join(dir, "missing.pem"), KeyFile: filepath.Join(dir, "missing.key"), Upstreams: []string{"127.0.0.1:1"}}, nil)
+	certFile, keyFile := filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem")
+	cfg := Config{Hostname: "resolver.test", ListenAddr: "127.0.0.1:0", CertFile: certFile, KeyFile: keyFile,
+		Upstreams: []string{"127.0.0.1:1"}, Block: []string{"boox.com"}}
+	if _, err := New(cfg, nil); err == nil {
+		t.Fatal("New accepted missing certificate files")
+	}
+	if err := os.WriteFile(certFile, []byte("not pem"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(keyFile, []byte("not pem"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := New(cfg, nil); err == nil {
+		t.Fatal("New accepted an invalid certificate pair")
+	}
+	cfg.CertFile, cfg.KeyFile = "", ""
+	r := newResolver(t, cfg, nil)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := r.Run(ctx); err == nil {
@@ -148,11 +167,14 @@ func TestCertificateReload(t *testing.T) {
 	dir := t.TempDir()
 	certFile, keyFile := filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem")
 	writeCert(t, certFile, keyFile, "resolver.test", 1)
-	clock := time.Now()
-	cr, err := newCertReloader(certFile, keyFile)
+	var logs bytes.Buffer
+	cr, err := newCertReloader(certFile, keyFile, slog.New(slog.NewTextHandler(&logs, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The clock starts at the reloader's own check, so the first handshakes
+	// are inside the check interval.
+	clock := cr.checked
 	cr.now = func() time.Time { return clock }
 	cfg := &tls.Config{GetCertificate: cr.GetCertificate}
 	if s := presentedSerial(t, cfg); s != 1 {
@@ -187,5 +209,8 @@ func TestCertificateReload(t *testing.T) {
 	clock = clock.Add(61 * time.Second)
 	if s := presentedSerial(t, cfg); s != 2 {
 		t.Fatalf("after corrupt files serial %d, want 2", s)
+	}
+	if got := logs.String(); !strings.Contains(got, "error_code=certificate_invalid") || strings.Contains(got, "not pem") {
+		t.Fatalf("reload warning not on the configured logger: %q", got)
 	}
 }

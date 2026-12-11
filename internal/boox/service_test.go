@@ -133,7 +133,7 @@ func TestEnrollmentIdentityAndRevocation(t *testing.T) {
 	}
 	withResolver := s
 	var err error
-	if withResolver.Resolver, err = booxdns.New(booxdns.Config{Hostname: "dns.library.example", Upstreams: []string{"127.0.0.1:1"}}, nil); err != nil {
+	if withResolver.Resolver, err = booxdns.New(booxdns.Config{Hostname: "dns.library.example", Upstreams: []string{"127.0.0.1:1"}, Block: []string{"boox.com"}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	w = request(t, withResolver, "GET", "/api/v1/boox/device/endpoints", nil, map[string]string{"Authorization": "Bearer " + p1["companionToken"].(string)})

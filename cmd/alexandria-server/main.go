@@ -302,14 +302,15 @@ func runService(logger *slog.Logger) error {
 	if cfg.BOOXGatewayPublicURL != "" || cfg.BOOXGatewayAdminURL != "" {
 		native = &library.NativeBOOXConfig{PublicURL: cfg.PublicURL, GatewayPublicURL: cfg.BOOXGatewayPublicURL, GatewayAdminURL: cfg.BOOXGatewayAdminURL, GatewayUsername: cfg.BOOXGatewayUsername, GatewayPassword: cfg.BOOXGatewayPassword, Database: cfg.BOOXDatabase}
 	}
-	// The BOOX blocker resolver runs only where the gateway runs.
+	// The BOOX blocker resolver runs only where the gateway runs. New loads
+	// the certificate pair, so a bad pair stops startup before anything listens.
 	var resolver *booxdns.Resolver
 	if cfg.BOOXResolverHostname != "" && (cfg.Role == config.RoleGateway || cfg.Role == config.RoleAll) {
 		if native == nil {
 			return errors.New("the BOOX resolver needs native BOOX")
 		}
 		resolver, err = booxdns.New(booxdns.Config{Hostname: cfg.BOOXResolverHostname, ListenAddr: cfg.BOOXResolverListenAddr, CertFile: cfg.BOOXResolverCertFile, KeyFile: cfg.BOOXResolverKeyFile,
-			Upstreams: cfg.BOOXResolverUpstreams, Block: cfg.BOOXResolverBlock, FirmwareAllow: cfg.BOOXResolverFirmwareAllow, ShopAllow: cfg.BOOXResolverShopAllow},
+			Upstreams: cfg.BOOXResolverUpstreams, Block: cfg.BOOXResolverBlock, FirmwareAllow: cfg.BOOXResolverFirmwareAllow, ShopAllow: cfg.BOOXResolverShopAllow, Logger: logger},
 			func(ctx context.Context) (bool, bool, error) { return boox.ActiveAccess(ctx, db) })
 		if err != nil {
 			return err

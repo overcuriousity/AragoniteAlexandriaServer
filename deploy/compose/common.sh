@@ -18,10 +18,6 @@ fi
 export ALEXANDRIA_BACKUP_DIR=${ALEXANDRIA_BACKUP_DIR:-./backups}
 
 select_compose() {
-    if [ "${ALEXANDRIA_BOOX_RESOLVER_ENABLED:-false}" = true ] && [ "${ALEXANDRIA_BOOX_ENABLED:-false}" != true ]; then
-        echo "ALEXANDRIA_BOOX_RESOLVER_ENABLED needs ALEXANDRIA_BOOX_ENABLED=true" >&2
-        return 1
-    fi
     [ -z "${_alexandria_compose_command:-}" ] || return 0
     if [ -n "${COMPOSE:-}" ]; then
         _alexandria_compose_command=$COMPOSE
@@ -51,6 +47,8 @@ engine() {
 }
 
 compose() {
+    # The resolver check lives here only: engine() runs inspect/save in
+    # backups, which a resolver setting doesn't affect.
     if [ "${ALEXANDRIA_BOOX_RESOLVER_ENABLED:-false}" = true ] && [ "${ALEXANDRIA_BOOX_ENABLED:-false}" != true ]; then
         echo "ALEXANDRIA_BOOX_RESOLVER_ENABLED needs ALEXANDRIA_BOOX_ENABLED=true" >&2
         return 1
