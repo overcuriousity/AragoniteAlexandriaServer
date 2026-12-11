@@ -176,7 +176,7 @@ func (s Service) browser(w http.ResponseWriter, r *http.Request) {
 	}
 }
 func (s Service) revoke(ctx context.Context, id string) error {
-	_, e := s.DB.ExecContext(ctx, `UPDATE boox_device SET revoked=true WHERE id=$1`, id)
+	_, e := s.DB.ExecContext(ctx, `UPDATE boox_device SET revoked=true,allow_firmware=false,allow_shop=false WHERE id=$1`, id)
 	if e != nil {
 		return e
 	}

@@ -2,6 +2,8 @@ package boox
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -68,4 +70,36 @@ func (s Service) dataPaths(ctx context.Context) ([]DataPath, error) {
 		out = append(out, d)
 	}
 	return out, rows.Err()
+}
+
+// ActiveAccess reports whether any active device (not revoked, current
+// generation) has the firmware or shop allowance open.
+func ActiveAccess(ctx context.Context, db interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}) (firmware, shop bool, err error) {
+	err = db.QueryRowContext(ctx, `SELECT coalesce(bool_or(d.allow_firmware),false), coalesce(bool_or(d.allow_shop),false) FROM boox_device d JOIN sync_library_generation g ON g.generation=d.generation WHERE g.id=1 AND NOT d.revoked`).Scan(&firmware, &shop)
+	return
+}
+
+// deviceAccess sets this device's firmware and shop allowances; omitted
+// fields stay as they are.
+func (s Service) deviceAccess(w http.ResponseWriter, r *http.Request, d device) {
+	var input struct {
+		Firmware *bool `json:"firmware"`
+		Shop     *bool `json:"shop"`
+	}
+	if decode(r, &input) != nil || (input.Firmware == nil && input.Shop == nil) {
+		reply(w, 400, map[string]string{"error": "invalid access"})
+		return
+	}
+	var fw, shop bool
+	e := s.DB.QueryRowContext(r.Context(), `UPDATE boox_device SET allow_firmware=coalesce($2,allow_firmware), allow_shop=coalesce($3,allow_shop) WHERE id=$1 AND NOT revoked RETURNING allow_firmware, allow_shop`, d.ID, input.Firmware, input.Shop).Scan(&fw, &shop)
+	if errors.Is(e, sql.ErrNoRows) {
+		e = errAuth
+	}
+	if e != nil {
+		s.failure(w, "deviceAccess", e)
+		return
+	}
+	reply(w, 200, map[string]bool{"firmware": fw, "shop": shop})
 }

@@ -2,11 +2,14 @@ package boox
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/google/uuid"
 )
 
 func TestDataHostAnswers404AndRecordsPathOnly(t *testing.T) {
@@ -73,4 +76,98 @@ func TestDataPathsAreBounded(t *testing.T) {
 	if len(rows) != 1 {
 		t.Fatal(rows)
 	}
+}
+
+func accessPut(t *testing.T, s Service, p map[string]any, body any) *httptest.ResponseRecorder {
+	t.Helper()
+	return request(t, s, "PUT", "/api/v1/boox/device/access", body, map[string]string{"Authorization": "Bearer " + p["companionToken"].(string)})
+}
+
+func wantAccess(t *testing.T, s Service, fw, shop bool) {
+	t.Helper()
+	f, sh, err := ActiveAccess(context.Background(), s.DB)
+	if err != nil || f != fw || sh != shop {
+		t.Fatalf("ActiveAccess = %v %v %v, want %v %v", f, sh, err, fw, shop)
+	}
+}
+
+func TestDeviceAccessUpdatesOnlyGivenFields(t *testing.T) {
+	s := testService(t)
+	a := enrollTest(t, s, uuid.NewString())
+	b := enrollTest(t, s, uuid.NewString())
+	wantAccess(t, s, false, false)
+	check := func(w *httptest.ResponseRecorder, fw, shop bool) {
+		t.Helper()
+		var got map[string]bool
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil || len(got) != 2 || got["firmware"] != fw || got["shop"] != shop {
+			t.Fatal(w.Code, w.Body.String())
+		}
+	}
+	check(accessPut(t, s, a, map[string]any{"firmware": true}), true, false)
+	check(accessPut(t, s, a, map[string]any{"shop": true}), true, true)
+	wantAccess(t, s, true, true)
+	check(accessPut(t, s, b, map[string]any{"firmware": false}), false, false)
+	wantAccess(t, s, true, true)
+}
+
+func TestDeviceAccessRejectsBadRequests(t *testing.T) {
+	s := testService(t)
+	a := enrollTest(t, s, uuid.NewString())
+	if w := request(t, s, "PUT", "/api/v1/boox/device/access", map[string]any{"firmware": true}, nil); w.Code != 401 {
+		t.Fatal(w.Code)
+	}
+	if w := request(t, s, "GET", "/api/v1/boox/device/access", nil, map[string]string{"Authorization": "Bearer " + a["companionToken"].(string)}); w.Code != 501 {
+		t.Fatal(w.Code)
+	}
+	for _, body := range []string{`{}`, `{"firmware":"yes"}`, `{"other":true}`} {
+		if w := accessPut(t, s, a, []byte(body)); w.Code != 400 {
+			t.Fatal(body, w.Code)
+		}
+	}
+	wantAccess(t, s, false, false)
+	native := signinTest(t, s, a, "synthetic-device-1")
+	if w := request(t, s, "PUT", "/api/v1/boox/device/access", map[string]any{"firmware": true}, map[string]string{"Authorization": "Bearer " + native}); w.Code != 401 {
+		t.Fatal(w.Code)
+	}
+}
+
+func TestRevokeAndReenrollCloseAllowances(t *testing.T) {
+	s := testService(t)
+	both := map[string]any{"firmware": true, "shop": true}
+	a := enrollTest(t, s, uuid.NewString())
+	if w := accessPut(t, s, a, both); w.Code != 200 {
+		t.Fatal(w.Code)
+	}
+	wantAccess(t, s, true, true)
+	if err := s.revoke(context.Background(), a["deviceId"].(string)); err != nil {
+		t.Fatal(err)
+	}
+	wantAccess(t, s, false, false)
+	var fw, shop bool
+	if err := s.DB.QueryRowContext(context.Background(), `SELECT allow_firmware,allow_shop FROM boox_device WHERE id=$1`, a["deviceId"]).Scan(&fw, &shop); err != nil || fw || shop {
+		t.Fatal(fw, shop, err)
+	}
+
+	instB := uuid.NewString()
+	b := enrollTest(t, s, instB)
+	if w := accessPut(t, s, b, both); w.Code != 200 {
+		t.Fatal(w.Code)
+	}
+	wantAccess(t, s, true, true)
+	enrollTest(t, s, instB)
+	wantAccess(t, s, false, false)
+
+	c := enrollTest(t, s, uuid.NewString())
+	if w := accessPut(t, s, c, both); w.Code != 200 {
+		t.Fatal(w.Code)
+	}
+	wantAccess(t, s, true, true)
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest("POST", "/api/v1/boox/admin/revoke", strings.NewReader(`{"deviceId":"`+c["deviceId"].(string)+`"}`))
+	r.Header.Set("Origin", s.Config.PublicURL)
+	s.Admin(w, r)
+	if w.Code != 200 && w.Code != 202 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	wantAccess(t, s, false, false)
 }

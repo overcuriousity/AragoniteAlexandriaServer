@@ -73,7 +73,7 @@ func (s Service) Admin(w http.ResponseWriter, r *http.Request) {
 			reply(w, 400, map[string]string{"error": "invalid device"})
 			return
 		}
-		_, e := s.DB.ExecContext(r.Context(), `UPDATE boox_device SET revoked=true WHERE id=$1`, input.DeviceID)
+		_, e := s.DB.ExecContext(r.Context(), `UPDATE boox_device SET revoked=true,allow_firmware=false,allow_shop=false WHERE id=$1`, input.DeviceID)
 		if e != nil {
 			s.failure(w, "Admin", e)
 			return

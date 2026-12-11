@@ -221,7 +221,7 @@ func (s Service) enroll(w http.ResponseWriter, r *http.Request) {
 		account = previousAccount
 		_, e = tx.ExecContext(r.Context(), `DELETE FROM boox_grant WHERE device_id=$1`, id)
 		if e == nil {
-			_, e = tx.ExecContext(r.Context(), `UPDATE boox_device SET model=$2,login_hash=$3,companion_hash=$4,bearer_hash=NULL,bearer_expires=NULL,revoked=false,generation=(SELECT generation FROM sync_library_generation WHERE id=1) WHERE id=$1`, id, input.Model, tokenHash(login), tokenHash(companion))
+			_, e = tx.ExecContext(r.Context(), `UPDATE boox_device SET model=$2,login_hash=$3,companion_hash=$4,bearer_hash=NULL,bearer_expires=NULL,revoked=false,allow_firmware=false,allow_shop=false,generation=(SELECT generation FROM sync_library_generation WHERE id=1) WHERE id=$1`, id, input.Model, tokenHash(login), tokenHash(companion))
 		}
 	} else if errors.Is(previousErr, sql.ErrNoRows) {
 		_, e = tx.ExecContext(r.Context(), `INSERT INTO boox_device(id,installation_id,model,identity_hint,account,login_hash,companion_hash,generation) SELECT $1,$2,$3,$4,$5,$6,$7,generation FROM sync_library_generation WHERE id=1`, id, input.InstallationID, input.Model, tokenHash(input.NativeDeviceID), account, tokenHash(login), tokenHash(companion))
@@ -321,6 +321,10 @@ func (s Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		if r.URL.Path == "/api/v1/boox/device/audio-recovery" {
 			s.audioRecoveryDevice(w, r)
+			return
+		}
+		if r.Method == "PUT" && r.URL.Path == "/api/v1/boox/device/access" {
+			s.deviceAccess(w, r, d)
 			return
 		}
 		if r.Method == "GET" && r.URL.Path == "/api/v1/boox/device/endpoints" {
