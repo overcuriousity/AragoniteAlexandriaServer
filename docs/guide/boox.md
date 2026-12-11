@@ -21,7 +21,7 @@ Browsing never changes your tablets. Only a handful of actions write back (renam
 - Your reverse proxy must pass WebSocket upgrades and keep long-lived connections open (tablets hold a sync connection), and allow request bodies of at least 129 MiB (books go up to 128 MiB, page files up to 64 MiB). The Caddy example printed by `install.sh` does all three; see [Put Alexandria Behind HTTPS](https-proxy.md) for nginx and Nginx Proxy Manager.
 - The optional BOOX services: Couchbase Server and Sync Gateway, which the `boox.yml` Compose override adds. Setup is below.
 - The PowerSync app on each tablet.
-- **All your tablets signed in to the same BOOX account.** One library has one owner; the tablets share it.
+- **No BOOX account needed.** Tablets that are signed out of BOOX get a library identity from Alexandria. If you do use a BOOX account, all tablets must use the same one: one library has one owner, and the tablets share it.
 
 ## Turn On the BOOX Services
 
@@ -103,7 +103,7 @@ Neither Couchbase nor Sync Gateway gets a public port. Tablets only ever talk to
 
 ## Connect Your First Tablet
 
-1. On the tablet, sign in to the BOOX account whose library you want on the server. The first tablet decides which account this library belongs to.
+1. Decide about the BOOX account. With none (the tablet signed out), Alexandria creates the library identity: nothing ties the library to BOOX. If the tablet is signed in, the library keeps that account's identity, so notes already linked to it keep their IDs. The first tablet decides, for good.
 2. Install **PowerSync** on the tablet.
 3. In the web app, open **Settings → Devices** and choose **Connect a BOOX**. The **Connect a BOOX** page shows your server's address and a pairing code.
 4. The code is eight letters and digits, works **once**, and expires after **ten minutes**. Lowercase is fine. If it expires, choose **Create another code**. While the code is waiting the page checks for the tablet, and says when it has connected.
@@ -114,7 +114,7 @@ Your existing BOOX library stays on the tablet. The first sync uploads it, so a 
 
 ## Add More Tablets
 
-Repeat the same steps on each tablet, with a fresh code each time. Every tablet must be signed in to the same BOOX account as the first one, or be signed out. A tablet signed in to a *different* account is refused, and its code stays unused, so you can fix the sign-in and try again.
+Repeat the same steps on each tablet, with a fresh code each time. Every tablet must be signed out of BOOX, or signed in to the same BOOX account as the first one. A tablet signed in to a *different* account is refused, and its code stays unused, so you can fix the sign-in and try again.
 
 A tablet that has drifted from the others (for example one that kept syncing to the Onyx cloud) can bring conflicting copies of the same notebook. Alexandria follows the winner that the tablets' own sync picks, and that isn't always the most recent edit. The server keeps every version it has seen, but back up anything precious on that tablet first (a BOOX local backup or an export).
 
