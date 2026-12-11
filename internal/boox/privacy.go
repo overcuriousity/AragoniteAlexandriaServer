@@ -29,10 +29,19 @@ func isDataHost(p string) bool {
 	return p == dataHostPath || strings.HasPrefix(p, dataHostPath+"/")
 }
 
-// dataHost stands in for BOOX's data host: every request gets 404. Only the
-// method and path are recorded (never the query, body or client address).
+// dataHost stands in for BOOX's data host: every request gets 404, except the
+// cloud-storage certificate list (see cloudCertificates), which the Library's
+// WebDAV and other cloud accounts need. Only the method and path are recorded
+// (never the query, body or client address).
 func (s Service) dataHost(w http.ResponseWriter, r *http.Request) {
-	s.recordDataPath(r.Context(), r.Method, strings.TrimPrefix(r.URL.Path, dataHostPath))
+	p := strings.TrimPrefix(r.URL.Path, dataHostPath)
+	s.recordDataPath(r.Context(), r.Method, p)
+	if r.Method == http.MethodGet && p == cloudCertificatesPath {
+		if v, ok := cloudCertificates(r.URL.Query().Get("name")); ok {
+			reply(w, 200, v)
+			return
+		}
+	}
 	reply(w, 404, map[string]any{"code": -1, "result_code": -1, "error": "Not Found"})
 }
 
