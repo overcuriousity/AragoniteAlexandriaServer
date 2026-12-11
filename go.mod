@@ -15,7 +15,7 @@ require (
 	github.com/go-pdf/fpdf v0.9.0
 	github.com/golang/freetype v0.0.0-20170609003504-e2365dfdc4a0
 	github.com/google/uuid v1.6.0
-	github.com/jackc/pgx/v5 v5.7.2
+	github.com/jackc/pgx/v5 v5.9.2
 	github.com/jdkruzr/rhizome/server-go v0.0.0-20261007050732-1a5461ab1925
 	github.com/miekg/dns v1.1.73
 	github.com/modelcontextprotocol/go-sdk v1.4.0
