@@ -64,13 +64,10 @@ const (
 	dataHostPath = "/api/v1/boox/data"
 )
 
-// stockHosts are the cluster fields that stay on Onyx's US cloud. Only the
-// shop remains, as a deliberate user action. The firmware never sends the
-// account token to it, so the library's token can't leak there. PowerSync
-// accepts exactly this value and no other stock host.
-var stockHosts = map[string]string{
-	"shopBookUrl": "https://push.boox.com",
-}
+// shopSinkPath replaces the BOOX shop (push.boox.com): no cluster field points
+// at Onyx any more. Shop requests land in the data-host sink, which answers 404
+// and records the path, so the library never reaches BOOX's servers.
+const shopSinkPath = dataHostPath + "/shop"
 
 func (c Config) profile(library, device, account, code, companion, uid string) map[string]any {
 	return map[string]any{"version": 1, "libraryId": library, "deviceId": device, "nativeUid": uid, "companionToken": companion, "account": map[string]string{"account": account, "code": code}, "cluster": c.cluster(library)}
@@ -85,9 +82,7 @@ func (c Config) cluster(library string) map[string]any {
 	for _, k := range []string{"onyxHostBaseUrl", "onyxContentHostBaseUrl", "onyxSend2BooxHostBaseUrl"} {
 		h[k] = base
 	}
-	for k, v := range stockHosts {
-		h[k] = v
-	}
+	h["shopBookUrl"] = base + shopSinkPath
 	h["onyxMaterialHostBaseUrl"] = base + templateHubPath
 	h["onyxLogHostBaseUrl"] = base + logSinkPath
 	h["onyxCloudDataHostBaseUrl"] = base + dataHostPath

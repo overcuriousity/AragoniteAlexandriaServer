@@ -20,12 +20,14 @@ func TestProfileKeepsTokenHostsOnTheLibrary(t *testing.T) {
 		"onyxMaterialHostBaseUrl":  "https://library.example/api/v1/boox/template-hub",
 		"onyxCloudDataHostBaseUrl": "https://library.example/api/v1/boox/data",
 		"onyxLogHostBaseUrl":       "https://library.example/api/v1/boox/log-sink",
-		"shopBookUrl":              "https://push.boox.com",
+		"shopBookUrl":              "https://library.example/api/v1/boox/data/shop",
 		"onyxCouchbaseWSSHost":     "wss://library.example/boox-neocloud",
 		"onyxMessageReplicator":    "wss://library.example/boox-neocloud",
 	}
-	if len(stockHosts) != 1 || stockHosts["shopBookUrl"] != "https://push.boox.com" {
-		t.Fatalf("stock hosts %v", stockHosts)
+	for k, v := range h {
+		if strings.Contains(v, "boox.com") {
+			t.Fatalf("%s still points at BOOX: %s", k, v)
+		}
 	}
 	if len(h) != len(want) {
 		t.Fatalf("hosts %v", h)
