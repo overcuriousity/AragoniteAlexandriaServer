@@ -25,6 +25,7 @@ type Gateway struct {
 	spc             *http.Server
 	shutdownTimeout time.Duration
 	logger          *slog.Logger
+	registry        *prometheus.Registry
 }
 
 func NewGateway(db *sql.DB, mainAddr, spcAddr string, shutdownTimeout time.Duration, jobEnqueuer api.JobEnqueuer, logger *slog.Logger) *Gateway {
@@ -42,6 +43,10 @@ func newGateway(db *sql.DB, mainAddr, spcAddr string, shutdownTimeout time.Durat
 	// Metrics need the owner's login (Basic or an API token), like the API.
 	mainMux.Handle("GET /metrics", auth.NewStore(db).Middleware(promhttp.HandlerFor(registry, promhttp.HandlerOpts{})))
 	registerProbes(mainMux, db, readiness...)
+	// BOOX log host: a discarding sink. It never touches the library runtime or
+	// the database, and the route label is the fixed pattern, never a path.
+	mainMux.HandleFunc("/api/v1/boox/log-sink/", booxLogSink)
+	mainMux.HandleFunc("/api/v1/boox/log-sink", booxLogSink)
 	protected := http.NewServeMux()
 	api.Tasks{Store: tasks.NewStore(db)}.Register(protected)
 	api.Jobs{Service: jobEnqueuer}.Register(protected)
@@ -62,7 +67,7 @@ func newGateway(db *sql.DB, mainAddr, spcAddr string, shutdownTimeout time.Durat
 	})
 	unknown := newUnknownRequests(logger)
 	return &Gateway{
-		db: db, shutdownTimeout: shutdownTimeout, logger: logger,
+		db: db, shutdownTimeout: shutdownTimeout, logger: logger, registry: registry,
 		main: &http.Server{Addr: mainAddr, Handler: observe("main", mainMux, metrics, unknown), ReadHeaderTimeout: 10 * time.Second},
 		spc:  &http.Server{Addr: spcAddr, Handler: observe("spc", spcMux, metrics, unknown), ReadHeaderTimeout: 10 * time.Second},
 	}

@@ -59,14 +59,17 @@ func tokenHash(s string) string          { return hash([]byte(s)) }
 func nativeUID(id string) string         { return "ps_" + strings.ReplaceAll(id, "-", "") }
 func (c Config) bucket(id string) string { return "ps-" + strings.ReplaceAll(id, "-", "") }
 
-// stockHosts are the cluster fields that stay on Onyx's US cloud: firmware
-// updates, device configuration, the unused log host and the shop. The
-// firmware never sends the account token to them, so the library's token
-// can't leak there. PowerSync accepts exactly these values and no others.
+const (
+	logSinkPath  = "/api/v1/boox/log-sink"
+	dataHostPath = "/api/v1/boox/data"
+)
+
+// stockHosts are the cluster fields that stay on Onyx's US cloud. Only the
+// shop remains, as a deliberate user action. The firmware never sends the
+// account token to it, so the library's token can't leak there. PowerSync
+// accepts exactly this value and no other stock host.
 var stockHosts = map[string]string{
-	"onyxCloudDataHostBaseUrl": "https://en-data.boox.com",
-	"onyxLogHostBaseUrl":       "https://en-lon.boox.com",
-	"shopBookUrl":              "https://push.boox.com",
+	"shopBookUrl": "https://push.boox.com",
 }
 
 func (c Config) profile(library, device, account, code, companion, uid string) map[string]any {
@@ -86,6 +89,8 @@ func (c Config) cluster(library string) map[string]any {
 		h[k] = v
 	}
 	h["onyxMaterialHostBaseUrl"] = base + templateHubPath
+	h["onyxLogHostBaseUrl"] = base + logSinkPath
+	h["onyxCloudDataHostBaseUrl"] = base + dataHostPath
 	h["onyxCouchbaseWSSHost"] = wss
 	h["onyxMessageReplicator"] = wss
 	o := map[string]string{}

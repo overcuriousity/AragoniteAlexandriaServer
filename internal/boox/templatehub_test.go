@@ -18,11 +18,14 @@ func TestProfileKeepsTokenHostsOnTheLibrary(t *testing.T) {
 		"onyxContentHostBaseUrl":   "https://library.example",
 		"onyxSend2BooxHostBaseUrl": "https://library.example",
 		"onyxMaterialHostBaseUrl":  "https://library.example/api/v1/boox/template-hub",
-		"onyxCloudDataHostBaseUrl": "https://en-data.boox.com",
-		"onyxLogHostBaseUrl":       "https://en-lon.boox.com",
+		"onyxCloudDataHostBaseUrl": "https://library.example/api/v1/boox/data",
+		"onyxLogHostBaseUrl":       "https://library.example/api/v1/boox/log-sink",
 		"shopBookUrl":              "https://push.boox.com",
 		"onyxCouchbaseWSSHost":     "wss://library.example/boox-neocloud",
 		"onyxMessageReplicator":    "wss://library.example/boox-neocloud",
+	}
+	if len(stockHosts) != 1 || stockHosts["shopBookUrl"] != "https://push.boox.com" {
+		t.Fatalf("stock hosts %v", stockHosts)
 	}
 	if len(h) != len(want) {
 		t.Fatalf("hosts %v", h)
