@@ -21,6 +21,18 @@
 {{with .Revoked}}<details class="more"><summary>{{t "Revoked devices ({{.Count}})" (len .)}}</summary>
 <ul class="set-rows">{{range .}}<li class="set-row"><div class="set-row-main"><span class="set-row-title">{{.Model}}</span><span class="set-row-sub"><code>{{.ID}}</code></span></div><span class="set-row-when">{{if .LastUpload.IsZero}}{{t "No upload yet"}}{{else}}{{t "Upload {{.When}}" "When" (ago .LastUpload)}}{{end}}</span><span class="tag tag-neutral">{{t "Revoked"}}</span></li>{{end}}</ul>
 </details>{{end}}
+{{with .Privacy}}<div class="set-panel" id="boox-privacy"><h3>{{t "BOOX privacy"}}</h3>
+<ul class="set-rows">
+<li class="set-row"><div class="set-row-main"><span class="set-row-title">{{t "Firmware and device configuration"}}</span><span class="set-row-sub">{{if .FirmwareOpen}}{{range $.Live}}{{if .AllowFirmware}}{{.Model}} <code>{{.ID}}</code> {{end}}{{end}}{{end}}</span></div><span class="tag {{if .FirmwareOpen}}tag-accent{{else}}tag-neutral{{end}}">{{if .FirmwareOpen}}{{t "Allowed"}}{{else}}{{t "Closed"}}{{end}}</span></li>
+<li class="set-row"><div class="set-row-main"><span class="set-row-title">{{t "BOOX shop"}}</span><span class="set-row-sub">{{if .ShopOpen}}{{range $.Live}}{{if .AllowShop}}{{.Model}} <code>{{.ID}}</code> {{end}}{{end}}{{end}}</span></div><span class="tag {{if .ShopOpen}}tag-accent{{else}}tag-neutral{{end}}">{{if .ShopOpen}}{{t "Allowed"}}{{else}}{{t "Closed"}}{{end}}</span></li>
+</ul>
+{{with .Resolver}}<p class="set-status">{{t "Blocker resolver: {{.Host}}" "Host" .Hostname}} · {{t "{{.Count}} queries" .Queries}} · {{t "{{.Count}} blocked" .Blocked}}</p>
+{{if .Names}}<table class="set-table"><thead><tr><th>{{t "Blocked name"}}</th><th>{{t "Count"}}</th></tr></thead><tbody>{{range .Names}}<tr><td><code>{{.Name}}</code></td><td>{{.Count}}</td></tr>{{end}}</tbody></table>{{end}}
+{{else}}<p class="set-status">{{t "Blocker resolver: off"}}</p>{{end}}
+<h4>{{t "Requests to the BOOX data host"}}</h4>
+{{if .DataPaths}}<table class="set-table"><thead><tr><th>{{t "Method"}}</th><th>{{t "Path"}}</th><th>{{t "Count"}}</th><th>{{t "Last seen"}}</th></tr></thead><tbody>{{range .DataPaths}}<tr><td>{{.Method}}</td><td><code>{{.Path}}</code></td><td>{{.Hits}}</td><td>{{ago .LastSeen}}</td></tr>{{end}}</tbody></table>
+{{else}}<p class="set-desc">{{t "None yet"}}</p>{{end}}
+</div>{{end}}
 </div>
 {{else}}{{if $v.BOOXUnavailable}}<p class="notice">{{t "The BOOX device list is unavailable right now."}}</p>{{end}}{{end}}
 </section>{{end}}

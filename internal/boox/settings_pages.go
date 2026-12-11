@@ -26,7 +26,7 @@ func (s Service) Devices(ctx context.Context) (web.BOOXDevices, error) {
 	if out.Summary, err = s.Summary(ctx); err != nil {
 		return out, err
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT id::text,model,revoked,created_at>now()-interval '10 minutes',(SELECT max(v.created_at) FROM boox_blob_version v WHERE v.device_id=d.id) FROM boox_device d ORDER BY revoked,created_at`)
+	rows, err := s.DB.QueryContext(ctx, `SELECT id::text,model,revoked,created_at>now()-interval '10 minutes',(SELECT max(v.created_at) FROM boox_blob_version v WHERE v.device_id=d.id),allow_firmware,allow_shop FROM boox_device d ORDER BY revoked,created_at`)
 	if err != nil {
 		return out, err
 	}
@@ -34,7 +34,7 @@ func (s Service) Devices(ctx context.Context) (web.BOOXDevices, error) {
 	for rows.Next() {
 		var d web.BOOXDevice
 		var last sql.NullTime
-		if err = rows.Scan(&d.ID, &d.Model, &d.Revoked, &d.New, &last); err != nil {
+		if err = rows.Scan(&d.ID, &d.Model, &d.Revoked, &d.New, &last, &d.AllowFirmware, &d.AllowShop); err != nil {
 			return out, err
 		}
 		d.New = d.New && !d.Revoked
@@ -44,7 +44,10 @@ func (s Service) Devices(ctx context.Context) (web.BOOXDevices, error) {
 	if err = rows.Err(); err != nil {
 		return out, err
 	}
-	err = s.DB.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM boox_enrollment WHERE used_at IS NULL AND expires_at>now())`).Scan(&out.Waiting)
+	if err = s.DB.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM boox_enrollment WHERE used_at IS NULL AND expires_at>now())`).Scan(&out.Waiting); err != nil {
+		return out, err
+	}
+	out.Privacy, err = s.privacyFacts(ctx)
 	return out, err
 }
 

@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+
+	"github.com/jdkruzr/AragoniteAlexandriaServer/internal/booxdns"
 )
 
 func TestDataHostAnswers404AndRecordsPathOnly(t *testing.T) {
@@ -170,4 +172,49 @@ func TestRevokeAndReenrollCloseAllowances(t *testing.T) {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	wantAccess(t, s, false, false)
+}
+
+func TestDevicesShowsPrivacyFacts(t *testing.T) {
+	s := testService(t)
+	ctx := context.Background()
+	p := enrollTest(t, s, uuid.NewString())
+	enrollTest(t, s, uuid.NewString())
+	if w := accessPut(t, s, p, map[string]any{"firmware": true}); w.Code != 200 {
+		t.Fatal(w.Code)
+	}
+	request(t, s, "GET", "/api/v1/boox/data/api/firmware/update", nil, nil)
+	got, err := s.Devices(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Privacy.FirmwareOpen || got.Privacy.ShopOpen {
+		t.Fatalf("%+v", got.Privacy)
+	}
+	var withFw int
+	for _, d := range got.Devices {
+		if d.AllowFirmware {
+			withFw++
+		}
+		if d.AllowShop {
+			t.Fatal("shop flag")
+		}
+	}
+	if withFw != 1 {
+		t.Fatal(withFw)
+	}
+	if len(got.Privacy.DataPaths) != 1 || got.Privacy.DataPaths[0].Path != "/api/firmware/update" || got.Privacy.DataPaths[0].Hits != 1 {
+		t.Fatalf("%+v", got.Privacy.DataPaths)
+	}
+	if got.Privacy.Resolver != nil {
+		t.Fatal("resolver without s.Resolver")
+	}
+	r, err := booxdns.New(booxdns.Config{Hostname: "dns.example.test", Upstreams: []string{"9.9.9.9"}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Resolver = r
+	got, err = s.Devices(ctx)
+	if err != nil || got.Privacy.Resolver == nil || got.Privacy.Resolver.Hostname != "dns.example.test" {
+		t.Fatalf("%+v %v", got.Privacy.Resolver, err)
+	}
 }

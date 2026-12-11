@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/jdkruzr/AragoniteAlexandriaServer/internal/alexandria/web"
 )
 
 const (
@@ -102,4 +104,29 @@ func (s Service) deviceAccess(w http.ResponseWriter, r *http.Request, d device) 
 		return
 	}
 	reply(w, 200, map[string]bool{"firmware": fw, "shop": shop})
+}
+
+// privacyFacts gathers what Settings → Devices shows about BOOX traffic.
+func (s Service) privacyFacts(ctx context.Context) (web.BOOXPrivacy, error) {
+	var out web.BOOXPrivacy
+	var err error
+	if out.FirmwareOpen, out.ShopOpen, err = ActiveAccess(ctx, s.DB); err != nil {
+		return out, err
+	}
+	paths, err := s.dataPaths(ctx)
+	if err != nil {
+		return out, err
+	}
+	for _, p := range paths {
+		out.DataPaths = append(out.DataPaths, web.BOOXDataPath{Method: p.Method, Path: p.Path, Hits: p.Hits, LastSeen: p.LastSeen})
+	}
+	if s.Resolver != nil {
+		snap := s.Resolver.Snapshot()
+		f := &web.BOOXResolverFacts{Hostname: snap.Hostname, Queries: snap.Queries, Blocked: snap.Blocked}
+		for _, n := range snap.Names {
+			f.Names = append(f.Names, web.BOOXNameCount{Name: n.Name, Count: n.Count})
+		}
+		out.Resolver = f
+	}
+	return out, nil
 }

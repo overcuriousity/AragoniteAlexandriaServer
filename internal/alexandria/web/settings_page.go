@@ -43,6 +43,37 @@ type BOOXDevice struct {
 	// New marks a device that enrolled in the last ten minutes.
 	New        bool
 	LastUpload time.Time
+	// AllowFirmware and AllowShop are this device's DNS allowances.
+	AllowFirmware, AllowShop bool
+}
+
+// BOOXPrivacy is what Settings → Devices shows about BOOX traffic.
+type BOOXPrivacy struct {
+	// FirmwareOpen and ShopOpen report that any active device has the flag.
+	FirmwareOpen, ShopOpen bool
+	DataPaths              []BOOXDataPath
+	// Resolver is nil when the resolver is off.
+	Resolver *BOOXResolverFacts
+}
+
+// BOOXDataPath is a request path seen on the BOOX data host.
+type BOOXDataPath struct {
+	Method, Path string
+	Hits         int64
+	LastSeen     time.Time
+}
+
+// BOOXResolverFacts are the blocker resolver's counters.
+type BOOXResolverFacts struct {
+	Hostname         string
+	Queries, Blocked uint64
+	Names            []BOOXNameCount
+}
+
+// BOOXNameCount is a blocked name and how often it was asked for.
+type BOOXNameCount struct {
+	Name  string
+	Count uint64
 }
 
 // BOOXDevices is the BOOX column of Settings → Devices.
@@ -51,6 +82,7 @@ type BOOXDevices struct {
 	Devices []BOOXDevice
 	// Waiting reports an unused pairing code that hasn't expired.
 	Waiting bool
+	Privacy BOOXPrivacy
 }
 
 // Live lists the authorized devices; Revoked the others.

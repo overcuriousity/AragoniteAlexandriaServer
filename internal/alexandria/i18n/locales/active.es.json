@@ -1999,5 +1999,28 @@
   "Stop blocking": "Dejar de bloquear",
   "End now": "Terminar ahora",
   "When an App Is Stopped": "Cuando se detiene una aplicación",
-  "An app that asks to delete a whole list, or deletes more than ten tasks in ten minutes and more than half the list with them, has its deletions refused. What it already deleted is in Deleted Tasks. <strong>Restore them</strong> brings those back. <strong>Keep blocking</strong> refuses its deletions until you change that under Settings → Calendar &amp; tasks. <strong>Let it delete for an hour</strong> is for a clean-up you meant; afterwards the app is watched again. Apps are told apart by the name each gives for itself.": "Si una aplicación pide eliminar una lista entera, o elimina más de diez tareas en diez minutos y con ellas más de la mitad de la lista, sus eliminaciones se rechazan. Lo que ya eliminó está en Tareas eliminadas. <strong>Restaurarlas</strong> las recupera. <strong>Seguir bloqueando</strong> rechaza sus eliminaciones hasta que lo cambies en Ajustes → Calendario y tareas. <strong>Dejar que elimine durante una hora</strong> sirve para una limpieza que sí querías; después la aplicación vuelve a estar vigilada. Las aplicaciones se distinguen por el nombre que cada una da de sí misma."
+  "An app that asks to delete a whole list, or deletes more than ten tasks in ten minutes and more than half the list with them, has its deletions refused. What it already deleted is in Deleted Tasks. <strong>Restore them</strong> brings those back. <strong>Keep blocking</strong> refuses its deletions until you change that under Settings → Calendar &amp; tasks. <strong>Let it delete for an hour</strong> is for a clean-up you meant; afterwards the app is watched again. Apps are told apart by the name each gives for itself.": "Si una aplicación pide eliminar una lista entera, o elimina más de diez tareas en diez minutos y con ellas más de la mitad de la lista, sus eliminaciones se rechazan. Lo que ya eliminó está en Tareas eliminadas. <strong>Restaurarlas</strong> las recupera. <strong>Seguir bloqueando</strong> rechaza sus eliminaciones hasta que lo cambies en Ajustes → Calendario y tareas. <strong>Dejar que elimine durante una hora</strong> sirve para una limpieza que sí querías; después la aplicación vuelve a estar vigilada. Las aplicaciones se distinguen por el nombre que cada una da de sí misma.",
+  "Allowed": "Permitido",
+  "BOOX privacy": "Privacidad de BOOX",
+  "BOOX shop": "Tienda BOOX",
+  "Blocked name": "Nombre bloqueado",
+  "Blocker resolver: off": "Resolutor de bloqueo: desactivado",
+  "Blocker resolver: {{.Host}}": "Resolutor de bloqueo: {{.Host}}",
+  "Closed": "Cerrado",
+  "Firmware and device configuration": "Firmware y configuración del dispositivo",
+  "Last seen": "Visto por última vez",
+  "Method": "Método",
+  "None yet": "Ninguna todavía",
+  "Path": "Ruta",
+  "Requests to the BOOX data host": "Solicitudes al host de datos de BOOX",
+  "{{.Count}} blocked": {
+    "one": "{{.Count}} bloqueada",
+    "many": "{{.Count}} bloqueadas",
+    "other": "{{.Count}} bloqueadas"
+  },
+  "{{.Count}} queries": {
+    "one": "{{.Count}} consulta",
+    "many": "{{.Count}} consultas",
+    "other": "{{.Count}} consultas"
+  }
 }
