@@ -74,14 +74,9 @@ Everything happens in `deploy/compose/`. The commands below use the `compose` he
      --bucket neocloud --bucket-type couchbase --bucket-ramsize 512 --bucket-replica 0'
    ```
 
-   Then switch off Couchbase's update notifications:
+   Wait until Couchbase answers before running them; right after `compose up` it refuses connections for up to a minute: `until curl -fs -o /dev/null http://127.0.0.1:18091/ui/index.html; do sleep 3; done`.
 
-   ```sh
-   sh -c '. ./common.sh; compose exec couchbase couchbase-cli setting-notification -c 127.0.0.1 \
-     -u CHOOSE_A_NAME -p CHOOSE_A_STRONG_PASSWORD --enable-notifications 0'
-   ```
-
-   That stops the Couchbase console's update phone-home.
+   **Couchbase's update check.** Couchbase's phone-home (`ph.couchbase.net`) lives in its web console's JavaScript, so it is your browser that contacts Couchbase, and only while the console is open. The server itself doesn't. The Community edition can't turn this off (`couchbase-cli setting-notification` is Enterprise-only, and the setting can't be changed over the REST API either). Nothing in this guide needs the console. If you open it anyway, block `ph.couchbase.net` in your browser or DNS first.
 
    Those commands put the password in your shell history. If you'd rather avoid that, use the Couchbase web console instead: it listens only on the server itself at `127.0.0.1:18091` (`ALEXANDRIA_BOOX_CB_ADMIN_PORT`), so reach it through an SSH tunnel.
 
