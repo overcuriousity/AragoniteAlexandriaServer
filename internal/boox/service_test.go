@@ -12,6 +12,7 @@ import (
 	"encoding/xml"
 	"github.com/google/uuid"
 	"github.com/jdkruzr/AragoniteAlexandriaServer/internal/alexandria/generation"
+	"github.com/jdkruzr/AragoniteAlexandriaServer/internal/booxdns"
 	"github.com/jdkruzr/AragoniteAlexandriaServer/internal/testenv"
 	"io"
 	"net/http"
@@ -125,6 +126,20 @@ func TestEnrollmentIdentityAndRevocation(t *testing.T) {
 	current, _ := json.Marshal(endpoints["cluster"])
 	if string(enrolled) != string(current) {
 		t.Fatalf("endpoint cluster differs:\n%s\n%s", enrolled, current)
+	}
+	// Without a resolver the reply names none; with one it carries its hostname.
+	if _, ok := endpoints["resolverHost"]; ok {
+		t.Fatalf("resolverHost without a resolver: %s", w.Body.String())
+	}
+	withResolver := s
+	var err error
+	if withResolver.Resolver, err = booxdns.New(booxdns.Config{Hostname: "dns.library.example", Upstreams: []string{"127.0.0.1:1"}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	w = request(t, withResolver, "GET", "/api/v1/boox/device/endpoints", nil, map[string]string{"Authorization": "Bearer " + p1["companionToken"].(string)})
+	endpoints = nil
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &endpoints) != nil || endpoints["resolverHost"] != "dns.library.example" {
+		t.Fatalf("endpoints with resolver %d %s", w.Code, w.Body.String())
 	}
 	if w = request(t, s, "GET", "/api/v1/boox/device/endpoints", nil, map[string]string{"Authorization": "Bearer " + b1}); w.Code != 401 {
 		t.Fatalf("native bearer fetched endpoints: %d", w.Code)

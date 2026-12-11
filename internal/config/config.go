@@ -64,6 +64,15 @@ type Config struct {
 	BOOXGatewayUsername  string
 	BOOXGatewayPassword  string
 	BOOXDatabase         string
+	// The optional BOOX DNS-over-TLS blocker resolver; a hostname enables it.
+	BOOXResolverHostname      string
+	BOOXResolverListenAddr    string
+	BOOXResolverCertFile      string
+	BOOXResolverKeyFile       string
+	BOOXResolverUpstreams     []string
+	BOOXResolverBlock         []string
+	BOOXResolverFirmwareAllow []string
+	BOOXResolverShopAllow     []string
 }
 
 func Load() (Config, error) {
@@ -75,42 +84,50 @@ func Load() (Config, error) {
 	}
 	host, _ := os.Hostname()
 	cfg := Config{
-		SettingsKey:            strings.TrimSpace(os.Getenv("ALEXANDRIA_SETTINGS_KEY")),
-		ProviderSettingsLocked: boolean("ALEXANDRIA_PROVIDER_SETTINGS_LOCKED", false),
-		BOOXGatewayPublicURL:   strings.TrimSpace(os.Getenv("ALEXANDRIA_BOOX_GATEWAY_PUBLIC_URL")),
-		BOOXGatewayAdminURL:    strings.TrimSpace(os.Getenv("ALEXANDRIA_BOOX_GATEWAY_ADMIN_URL")),
-		BOOXGatewayUsername:    strings.TrimSpace(os.Getenv("ALEXANDRIA_BOOX_GATEWAY_USERNAME")),
-		BOOXGatewayPassword:    strings.TrimSpace(os.Getenv("ALEXANDRIA_BOOX_GATEWAY_PASSWORD")),
-		BOOXDatabase:           env("ALEXANDRIA_BOOX_DATABASE", "neocloud"),
-		Role:                   Role(env("ALEXANDRIA_ROLE", string(RoleAll))),
-		DatabaseURL:            strings.TrimSpace(os.Getenv("ALEXANDRIA_DATABASE_URL")),
-		ListenAddr:             env("ALEXANDRIA_LISTEN_ADDR", ":8443"),
-		SPCListenAddr:          env("ALEXANDRIA_SPC_LISTEN_ADDR", ":8089"),
-		ShutdownTimeout:        duration("ALEXANDRIA_SHUTDOWN_TIMEOUT", 20*time.Second),
-		WorkerPoll:             duration("ALEXANDRIA_WORKER_POLL_INTERVAL", 5*time.Second),
-		WorkerLease:            duration("ALEXANDRIA_WORKER_LEASE", 15*time.Minute),
-		WorkerID:               env("ALEXANDRIA_WORKER_ID", host),
-		JobLauncher:            env("ALEXANDRIA_JOB_LAUNCHER", "local"),
-		AWSBatchQueue:          strings.TrimSpace(os.Getenv("ALEXANDRIA_AWS_BATCH_QUEUE")),
-		AWSBatchJob:            strings.TrimSpace(os.Getenv("ALEXANDRIA_AWS_BATCH_JOB_DEFINITION")),
-		ObjectEndpoint:         strings.TrimSpace(os.Getenv("ALEXANDRIA_OBJECT_ENDPOINT")),
-		ObjectRegion:           env("ALEXANDRIA_OBJECT_REGION", "us-east-1"),
-		ObjectBucket:           env("ALEXANDRIA_OBJECT_BUCKET", "aragonite-alexandria-server"),
-		ObjectAccessKey:        strings.TrimSpace(os.Getenv("ALEXANDRIA_OBJECT_ACCESS_KEY")),
-		ObjectSecretKey:        strings.TrimSpace(os.Getenv("ALEXANDRIA_OBJECT_SECRET_KEY")),
-		ObjectPathStyle:        boolean("ALEXANDRIA_OBJECT_PATH_STYLE", false),
-		ObjectDisableTLS:       boolean("ALEXANDRIA_OBJECT_DISABLE_TLS", false),
-		MaxConnections:         integer("ALEXANDRIA_MAX_CONNECTIONS", 16),
-		OCRURL:                 strings.TrimSpace(os.Getenv("ALEXANDRIA_OCR_URL")),
-		OCRAPIKey:              strings.TrimSpace(os.Getenv("ALEXANDRIA_OCR_API_KEY")),
-		OCRModel:               strings.TrimSpace(os.Getenv("ALEXANDRIA_OCR_MODEL")),
-		OCRFormat:              env("ALEXANDRIA_OCR_FORMAT", "anthropic"),
-		OCRPrompt:              strings.TrimSpace(os.Getenv("ALEXANDRIA_OCR_PROMPT")),
-		OCRVLLMDisableThinking: boolean("ALEXANDRIA_OCR_VLLM_DISABLE_THINKING", false),
-		EmbedURL:               strings.TrimSpace(os.Getenv("ALEXANDRIA_EMBED_URL")),
-		EmbedModel:             env("ALEXANDRIA_EMBED_MODEL", "nomic-embed-text:v1.5"),
-		PageDebounce:           duration("ALEXANDRIA_PAGE_DEBOUNCE", 5*time.Second),
-		PublicURL:              strings.TrimRight(strings.TrimSpace(os.Getenv("ALEXANDRIA_PUBLIC_URL")), "/"),
+		SettingsKey:               strings.TrimSpace(os.Getenv("ALEXANDRIA_SETTINGS_KEY")),
+		ProviderSettingsLocked:    boolean("ALEXANDRIA_PROVIDER_SETTINGS_LOCKED", false),
+		BOOXGatewayPublicURL:      strings.TrimSpace(os.Getenv("ALEXANDRIA_BOOX_GATEWAY_PUBLIC_URL")),
+		BOOXGatewayAdminURL:       strings.TrimSpace(os.Getenv("ALEXANDRIA_BOOX_GATEWAY_ADMIN_URL")),
+		BOOXGatewayUsername:       strings.TrimSpace(os.Getenv("ALEXANDRIA_BOOX_GATEWAY_USERNAME")),
+		BOOXGatewayPassword:       strings.TrimSpace(os.Getenv("ALEXANDRIA_BOOX_GATEWAY_PASSWORD")),
+		BOOXDatabase:              env("ALEXANDRIA_BOOX_DATABASE", "neocloud"),
+		BOOXResolverHostname:      strings.TrimSpace(os.Getenv("ALEXANDRIA_BOOX_RESOLVER_HOSTNAME")),
+		BOOXResolverListenAddr:    env("ALEXANDRIA_BOOX_RESOLVER_LISTEN_ADDR", ":853"),
+		BOOXResolverCertFile:      strings.TrimSpace(os.Getenv("ALEXANDRIA_BOOX_RESOLVER_CERT_FILE")),
+		BOOXResolverKeyFile:       strings.TrimSpace(os.Getenv("ALEXANDRIA_BOOX_RESOLVER_KEY_FILE")),
+		BOOXResolverUpstreams:     list("ALEXANDRIA_BOOX_RESOLVER_UPSTREAMS", nil),
+		BOOXResolverBlock:         list("ALEXANDRIA_BOOX_RESOLVER_BLOCK", []string{"boox.com"}),
+		BOOXResolverFirmwareAllow: list("ALEXANDRIA_BOOX_RESOLVER_FIRMWARE_ALLOW", []string{"en-data.boox.com", "firmware.boox.com"}),
+		BOOXResolverShopAllow:     list("ALEXANDRIA_BOOX_RESOLVER_SHOP_ALLOW", []string{"push.boox.com"}),
+		Role:                      Role(env("ALEXANDRIA_ROLE", string(RoleAll))),
+		DatabaseURL:               strings.TrimSpace(os.Getenv("ALEXANDRIA_DATABASE_URL")),
+		ListenAddr:                env("ALEXANDRIA_LISTEN_ADDR", ":8443"),
+		SPCListenAddr:             env("ALEXANDRIA_SPC_LISTEN_ADDR", ":8089"),
+		ShutdownTimeout:           duration("ALEXANDRIA_SHUTDOWN_TIMEOUT", 20*time.Second),
+		WorkerPoll:                duration("ALEXANDRIA_WORKER_POLL_INTERVAL", 5*time.Second),
+		WorkerLease:               duration("ALEXANDRIA_WORKER_LEASE", 15*time.Minute),
+		WorkerID:                  env("ALEXANDRIA_WORKER_ID", host),
+		JobLauncher:               env("ALEXANDRIA_JOB_LAUNCHER", "local"),
+		AWSBatchQueue:             strings.TrimSpace(os.Getenv("ALEXANDRIA_AWS_BATCH_QUEUE")),
+		AWSBatchJob:               strings.TrimSpace(os.Getenv("ALEXANDRIA_AWS_BATCH_JOB_DEFINITION")),
+		ObjectEndpoint:            strings.TrimSpace(os.Getenv("ALEXANDRIA_OBJECT_ENDPOINT")),
+		ObjectRegion:              env("ALEXANDRIA_OBJECT_REGION", "us-east-1"),
+		ObjectBucket:              env("ALEXANDRIA_OBJECT_BUCKET", "aragonite-alexandria-server"),
+		ObjectAccessKey:           strings.TrimSpace(os.Getenv("ALEXANDRIA_OBJECT_ACCESS_KEY")),
+		ObjectSecretKey:           strings.TrimSpace(os.Getenv("ALEXANDRIA_OBJECT_SECRET_KEY")),
+		ObjectPathStyle:           boolean("ALEXANDRIA_OBJECT_PATH_STYLE", false),
+		ObjectDisableTLS:          boolean("ALEXANDRIA_OBJECT_DISABLE_TLS", false),
+		MaxConnections:            integer("ALEXANDRIA_MAX_CONNECTIONS", 16),
+		OCRURL:                    strings.TrimSpace(os.Getenv("ALEXANDRIA_OCR_URL")),
+		OCRAPIKey:                 strings.TrimSpace(os.Getenv("ALEXANDRIA_OCR_API_KEY")),
+		OCRModel:                  strings.TrimSpace(os.Getenv("ALEXANDRIA_OCR_MODEL")),
+		OCRFormat:                 env("ALEXANDRIA_OCR_FORMAT", "anthropic"),
+		OCRPrompt:                 strings.TrimSpace(os.Getenv("ALEXANDRIA_OCR_PROMPT")),
+		OCRVLLMDisableThinking:    boolean("ALEXANDRIA_OCR_VLLM_DISABLE_THINKING", false),
+		EmbedURL:                  strings.TrimSpace(os.Getenv("ALEXANDRIA_EMBED_URL")),
+		EmbedModel:                env("ALEXANDRIA_EMBED_MODEL", "nomic-embed-text:v1.5"),
+		PageDebounce:              duration("ALEXANDRIA_PAGE_DEBOUNCE", 5*time.Second),
+		PublicURL:                 strings.TrimRight(strings.TrimSpace(os.Getenv("ALEXANDRIA_PUBLIC_URL")), "/"),
 	}
 	if err := cfg.Validate(); err != nil {
 		return Config{}, err
@@ -154,6 +171,9 @@ func (c Config) Validate() error {
 	if c.JobLauncher != "local" && c.JobLauncher != "aws-batch" {
 		return fmt.Errorf("invalid ALEXANDRIA_JOB_LAUNCHER %q", c.JobLauncher)
 	}
+	if c.BOOXResolverHostname != "" && (c.BOOXResolverCertFile == "" || c.BOOXResolverKeyFile == "") {
+		return errors.New("ALEXANDRIA_BOOX_RESOLVER_HOSTNAME requires ALEXANDRIA_BOOX_RESOLVER_CERT_FILE and ALEXANDRIA_BOOX_RESOLVER_KEY_FILE")
+	}
 	if c.JobLauncher == "aws-batch" && (c.AWSBatchQueue == "" || c.AWSBatchJob == "") {
 		return errors.New("AWS Batch launcher requires ALEXANDRIA_AWS_BATCH_QUEUE and ALEXANDRIA_AWS_BATCH_JOB_DEFINITION")
 	}
@@ -165,6 +185,21 @@ func env(key, fallback string) string {
 		return value
 	}
 	return fallback
+}
+
+// list splits a comma-separated variable, trimming entries and dropping empty
+// ones; unset or blank uses fallback.
+func list(key string, fallback []string) []string {
+	var out []string
+	for _, item := range strings.Split(os.Getenv(key), ",") {
+		if item = strings.TrimSpace(item); item != "" {
+			out = append(out, item)
+		}
+	}
+	if out == nil {
+		return fallback
+	}
+	return out
 }
 
 func integer(key string, fallback int) int {

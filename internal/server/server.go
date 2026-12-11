@@ -157,3 +157,9 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(value)
 }
+
+// MustRegister adds collectors to the gateway's /metrics registry; it panics
+// on a duplicate, as prometheus.Registry.MustRegister does.
+func (g *Gateway) MustRegister(cs ...prometheus.Collector) {
+	g.registry.MustRegister(cs...)
+}

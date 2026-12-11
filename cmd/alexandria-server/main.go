@@ -26,6 +26,7 @@ import (
 	"github.com/jdkruzr/AragoniteAlexandriaServer/internal/auth"
 	"github.com/jdkruzr/AragoniteAlexandriaServer/internal/blob"
 	"github.com/jdkruzr/AragoniteAlexandriaServer/internal/boox"
+	"github.com/jdkruzr/AragoniteAlexandriaServer/internal/booxdns"
 	"github.com/jdkruzr/AragoniteAlexandriaServer/internal/config"
 	"github.com/jdkruzr/AragoniteAlexandriaServer/internal/database"
 	"github.com/jdkruzr/AragoniteAlexandriaServer/internal/jobs"
@@ -301,10 +302,23 @@ func runService(logger *slog.Logger) error {
 	if cfg.BOOXGatewayPublicURL != "" || cfg.BOOXGatewayAdminURL != "" {
 		native = &library.NativeBOOXConfig{PublicURL: cfg.PublicURL, GatewayPublicURL: cfg.BOOXGatewayPublicURL, GatewayAdminURL: cfg.BOOXGatewayAdminURL, GatewayUsername: cfg.BOOXGatewayUsername, GatewayPassword: cfg.BOOXGatewayPassword, Database: cfg.BOOXDatabase}
 	}
+	// The BOOX blocker resolver runs only where the gateway runs.
+	var resolver *booxdns.Resolver
+	if cfg.BOOXResolverHostname != "" && (cfg.Role == config.RoleGateway || cfg.Role == config.RoleAll) {
+		if native == nil {
+			return errors.New("the BOOX resolver needs native BOOX")
+		}
+		resolver, err = booxdns.New(booxdns.Config{Hostname: cfg.BOOXResolverHostname, ListenAddr: cfg.BOOXResolverListenAddr, CertFile: cfg.BOOXResolverCertFile, KeyFile: cfg.BOOXResolverKeyFile,
+			Upstreams: cfg.BOOXResolverUpstreams, Block: cfg.BOOXResolverBlock, FirmwareAllow: cfg.BOOXResolverFirmwareAllow, ShopAllow: cfg.BOOXResolverShopAllow},
+			func(ctx context.Context) (bool, bool, error) { return boox.ActiveAccess(ctx, db) })
+		if err != nil {
+			return err
+		}
+	}
 	settingsKey, _ := hex.DecodeString(cfg.SettingsKey)
 	providerSettings := &library.ProviderSettings{Key: settingsKey, APIKey: cfg.OCRAPIKey, Locked: cfg.ProviderSettingsLocked, Defaults: library.ProviderConfig{OCR: library.OCRProviderConfig{Enabled: cfg.OCRURL != "", URL: strings.TrimRight(cfg.OCRURL, "/"), Model: cfg.OCRModel, Format: cfg.OCRFormat, Prompt: cfg.OCRPrompt, VLLMDisableThinking: cfg.OCRVLLMDisableThinking}, Embedding: library.EmbeddingProviderConfig{Enabled: cfg.EmbedURL != "", URL: strings.TrimRight(cfg.EmbedURL, "/"), Model: cfg.EmbedModel}}}
 	runtime, err := library.Open(ctx, library.Config{Logger: logger, ProviderSettings: providerSettings, NativeBOOX: native, ID: libraryID, DatabaseURL: cfg.DatabaseURL, Objects: objectStore, Launcher: launcher,
-		MaxConnections: cfg.MaxConnections, Pages: pages, PublicURL: cfg.PublicURL})
+		MaxConnections: cfg.MaxConnections, Pages: pages, PublicURL: cfg.PublicURL, BOOXResolver: resolver})
 	if err != nil {
 		return err
 	}
@@ -314,6 +328,11 @@ func runService(logger *slog.Logger) error {
 		readiness = append(readiness, native.CheckReady)
 	}
 	gateway := server.NewRuntimeGateway(db, cfg.ListenAddr, cfg.SPCListenAddr, cfg.ShutdownTimeout, runtime, logger, readiness...)
+	gatewayComponents := []func(context.Context) error{gateway.Run}
+	if resolver != nil {
+		gateway.MustRegister(resolver.Collectors()...)
+		gatewayComponents = append(gatewayComponents, resolver.Run)
+	}
 	work := func(ctx context.Context) error {
 		timer := time.NewTimer(0)
 		defer timer.Stop()
@@ -379,7 +398,7 @@ func runService(logger *slog.Logger) error {
 
 	switch cfg.Role {
 	case config.RoleGateway:
-		return gateway.Run(ctx)
+		return runComponents(ctx, cancel, gatewayComponents...)
 	case config.RoleWorker:
 		if rawID := strings.TrimSpace(os.Getenv("ALEXANDRIA_JOB_ID")); rawID != "" {
 			id, err := uuid.Parse(rawID)
@@ -396,7 +415,7 @@ func runService(logger *slog.Logger) error {
 		_, err := runtime.CollectAssets(ctx, 10000)
 		return err
 	case config.RoleAll:
-		return runComponents(ctx, cancel, gateway.Run, work, recognitionWork, indexWork, subscriptionWork)
+		return runComponents(ctx, cancel, append(gatewayComponents, work, recognitionWork, indexWork, subscriptionWork)...)
 	default:
 		return fmt.Errorf("unsupported role %q", cfg.Role)
 	}

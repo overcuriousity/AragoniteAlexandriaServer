@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jdkruzr/AragoniteAlexandriaServer/internal/alexandria/pg"
 	"github.com/jdkruzr/AragoniteAlexandriaServer/internal/blob"
+	"github.com/jdkruzr/AragoniteAlexandriaServer/internal/booxdns"
 	"github.com/jdkruzr/AragoniteAlexandriaServer/internal/diagnostics"
 	"io"
 	"log/slog"
@@ -30,7 +31,10 @@ type Service struct {
 	DB                  pg.DB
 	Objects             blob.Store
 	LibraryID           string
-	identity            string
+	// Resolver is the optional BOOX blocker resolver; its hostname is offered
+	// to PowerSync in the endpoints reply.
+	Resolver *booxdns.Resolver
+	identity string
 }
 type device struct {
 	ID, Account, Fingerprint, Generation string
@@ -328,7 +332,11 @@ func (s Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if r.Method == "GET" && r.URL.Path == "/api/v1/boox/device/endpoints" {
-			reply(w, 200, map[string]any{"version": 1, "libraryId": s.LibraryID, "nativeUid": s.uid(), "cluster": s.Config.cluster(s.LibraryID)})
+			endpoints := map[string]any{"version": 1, "libraryId": s.LibraryID, "nativeUid": s.uid(), "cluster": s.Config.cluster(s.LibraryID)}
+			if s.Resolver != nil {
+				endpoints["resolverHost"] = s.Resolver.Hostname()
+			}
+			reply(w, 200, endpoints)
 			return
 		}
 		if r.Method == "GET" && r.URL.Path == "/api/v1/boox/device/status" {

@@ -39,6 +39,7 @@ import (
 	"github.com/jdkruzr/AragoniteAlexandriaServer/internal/auth"
 	"github.com/jdkruzr/AragoniteAlexandriaServer/internal/blob"
 	"github.com/jdkruzr/AragoniteAlexandriaServer/internal/boox"
+	"github.com/jdkruzr/AragoniteAlexandriaServer/internal/booxdns"
 	"github.com/jdkruzr/AragoniteAlexandriaServer/internal/database"
 	"github.com/jdkruzr/AragoniteAlexandriaServer/internal/jobs"
 	"github.com/jdkruzr/AragoniteAlexandriaServer/internal/tasks"
@@ -79,10 +80,13 @@ type Config struct {
 	Logger           *slog.Logger
 	ProviderSettings *ProviderSettings
 	NativeBOOX       *NativeBOOXConfig
-	ID               string
-	DatabaseURL      string
-	Objects          BlobStore
-	Authenticate     Authenticator
+	// BOOXResolver is the optional BOOX blocker resolver (needs NativeBOOX);
+	// the caller runs it, the runtime only reports its hostname.
+	BOOXResolver *booxdns.Resolver
+	ID           string
+	DatabaseURL  string
+	Objects      BlobStore
+	Authenticate Authenticator
 	// AuthenticateAccount approves device enrollment with the library owner's
 	// account. Without it the local account (HTTP Basic) is used, unless a
 	// custom Authenticate is set, in which case enrollment fails closed.
@@ -325,7 +329,7 @@ func (r *Runtime) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	var booxOperator func(context.Context) (web.BOOXOperator, error)
 	var native *boox.Service
 	if r.cfg.NativeBOOX != nil {
-		native = &boox.Service{Logger: r.cfg.Logger, Config: *r.cfg.NativeBOOX, DB: conn, Objects: r.objects, LibraryID: r.cfg.ID, RecognitionEnabled: pages.OCR != nil}
+		native = &boox.Service{Logger: r.cfg.Logger, Config: *r.cfg.NativeBOOX, DB: conn, Objects: r.objects, LibraryID: r.cfg.ID, RecognitionEnabled: pages.OCR != nil, Resolver: r.cfg.BOOXResolver}
 		if err := native.ResolveIdentity(req.Context()); err != nil {
 			http.Error(w, "native identity unavailable", http.StatusServiceUnavailable)
 			return
