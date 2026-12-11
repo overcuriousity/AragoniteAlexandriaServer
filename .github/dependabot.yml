@@ -1,0 +1,22 @@
+# Weekly dependency update pull requests. Minor and patch updates are grouped
+# per ecosystem; major updates arrive one per pull request. Nothing merges
+# automatically: CI runs on each pull request and the owner decides.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule: { interval: weekly, day: monday }
+    open-pull-requests-limit: 10
+    groups:
+      go-minor-patch: { update-types: [minor, patch] }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly, day: monday }
+    groups:
+      actions: { patterns: ["*"] }
+  - package-ecosystem: docker
+    directory: /
+    schedule: { interval: weekly, day: monday }
+  - package-ecosystem: docker-compose
+    directory: /deploy/compose
+    schedule: { interval: weekly, day: monday }

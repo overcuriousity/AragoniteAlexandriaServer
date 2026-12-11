@@ -1,0 +1,89 @@
+name: Upstream watch
+
+# Daily: if jdkruzr/AragoniteAlexandriaServer has commits that main lacks, merge them into the
+# upstream-sync branch and open (or refresh) a pull request against main, then
+# run CI on it. A merge conflict opens (or refreshes) an issue instead.
+# Nothing is merged into main automatically.
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+  actions: write
+
+concurrency:
+  group: upstream-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      UPSTREAM: jdkruzr/AragoniteAlexandriaServer
+      BRANCH: upstream-sync
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Compare, merge and report
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream "https://github.com/$UPSTREAM.git"
+          git fetch --no-tags upstream main
+          main=$(git rev-parse HEAD)
+          up=$(git rev-parse upstream/main)
+          count=$(git rev-list --count HEAD..upstream/main)
+          echo "Upstream commits missing from main: $count"
+          [ "$count" = 0 ] && exit 0
+
+          # Already proposed for exactly this main and upstream head: nothing to do.
+          if git fetch --no-tags origin "$BRANCH" 2>/dev/null &&
+             [ "$(git rev-parse FETCH_HEAD^1 2>/dev/null)" = "$main" ] &&
+             [ "$(git rev-parse FETCH_HEAD^2 2>/dev/null)" = "$up" ]; then
+            echo "Pull request is already up to date."; exit 0
+          fi
+
+          { echo "$count new commit(s) on [$UPSTREAM](https://github.com/$UPSTREAM) since this fork's main."
+            echo; echo '```'; git log --no-merges --format='%h %s (%an)' HEAD..upstream/main | head -n 100; echo '```'
+          } > "$RUNNER_TEMP/log.md"
+
+          git switch -c "$BRANCH"
+          if git merge --no-ff --no-edit -m "Merge upstream $UPSTREAM@${up:0:7}" upstream/main; then
+            git push --force origin "$BRANCH"
+            { cat "$RUNNER_TEMP/log.md"; echo; echo "Merged cleanly. Review, let CI finish, then merge. Opened by the Upstream watch workflow."; } > "$RUNNER_TEMP/body.md"
+            title="Upstream: $count new commit(s) from $UPSTREAM"
+            pr=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')
+            if [ -z "$pr" ]; then
+              gh pr create --base main --head "$BRANCH" --title "$title" --body-file "$RUNNER_TEMP/body.md"
+            else
+              gh pr edit "$pr" --title "$title" --body-file "$RUNNER_TEMP/body.md"
+            fi
+            # Pushes made with this token start no workflows; a dispatch does.
+            gh workflow run ci.yml --ref "$BRANCH"
+            for i in $(gh issue list --state open --search 'in:title "Upstream merge conflict"' --json number --jq '.[].number'); do
+              gh issue close "$i" --comment "Resolved: upstream now merges cleanly, see the upstream-sync pull request."
+            done
+          else
+            files=$(git diff --name-only --diff-filter=U)
+            git merge --abort
+            { cat "$RUNNER_TEMP/log.md"; echo; echo "Merging into main conflicts in:"; echo; echo "$files" | sed 's/^/- `/; s/$/`/'
+              echo; echo "Resolve locally: \`git fetch upstream && git merge upstream/main\`, then push. Opened by the Upstream watch workflow."; } > "$RUNNER_TEMP/body.md"
+            title="Upstream merge conflict: $count new commit(s) from $UPSTREAM"
+            issue=$(gh issue list --state open --search 'in:title "Upstream merge conflict"' --json number --jq '.[0].number // empty')
+            if [ -z "$issue" ]; then
+              gh issue create --title "$title" --body-file "$RUNNER_TEMP/body.md"
+            else
+              gh issue edit "$issue" --title "$title" --body-file "$RUNNER_TEMP/body.md"
+            fi
+          fi
