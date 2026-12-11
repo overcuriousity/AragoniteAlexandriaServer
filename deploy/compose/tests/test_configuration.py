@@ -79,6 +79,33 @@ class ConfigurationTest(unittest.TestCase):
                     self.assertEqual(result.stdout, '')
                     self.assertIn('CONTAINER_ENGINE', result.stderr)
 
+    def test_resolver_overlay_selection(self):
+        def run(env_text):
+            tmp = tempfile.TemporaryDirectory()
+            self.addCleanup(tmp.cleanup)
+            root = Path(tmp.name)
+            shutil.copyfile(SOURCE / 'common.sh', root / 'common.sh')
+            (root / '.env').write_text(env_text)
+            fake = root / 'fake-compose'
+            fake.write_text('#!/bin/sh\nprintf "%s\\n" "$*"\n')
+            fake.chmod(0o755)
+            env = dict(clean_env(), COMPOSE=str(fake))
+            return subprocess.run(['sh', '-ec', '. ./common.sh; compose config'],
+                                  cwd=root, env=env, capture_output=True, text=True)
+
+        base = 'ALEXANDRIA_BOOX_ENABLED=true\nALEXANDRIA_BOOX_RESOLVER_ENABLED=true\n'
+        result = run(base)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('-f boox.yml -f boox-resolver.yml', result.stdout)
+        result = run(base + 'ALEXANDRIA_DATA_DIR=/srv/synthetic\nALEXANDRIA_COUCHBASE_DIR=/srv/synthetic/cb\n')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(result.stdout.split('config')[0].rstrip().endswith('-f boox-resolver.yml'), result.stdout)
+        result = run('ALEXANDRIA_BOOX_RESOLVER_ENABLED=true\n')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('ALEXANDRIA_BOOX_ENABLED', result.stderr)
+        result = run('ALEXANDRIA_BOOX_ENABLED=true\n')
+        self.assertNotIn('boox-resolver.yml', result.stdout)
+
 
 if __name__ == '__main__':
     unittest.main()

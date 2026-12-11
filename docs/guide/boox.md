@@ -74,6 +74,15 @@ Everything happens in `deploy/compose/`. The commands below use the `compose` he
      --bucket neocloud --bucket-type couchbase --bucket-ramsize 512 --bucket-replica 0'
    ```
 
+   Then switch off Couchbase's update notifications:
+
+   ```sh
+   sh -c '. ./common.sh; compose exec couchbase couchbase-cli setting-notification -c 127.0.0.1 \
+     -u CHOOSE_A_NAME -p CHOOSE_A_STRONG_PASSWORD --enable-notifications 0'
+   ```
+
+   That stops the Couchbase console's update phone-home.
+
    Those commands put the password in your shell history. If you'd rather avoid that, use the Couchbase web console instead: it listens only on the server itself at `127.0.0.1:18091` (`ALEXANDRIA_BOOX_CB_ADMIN_PORT`), so reach it through an SSH tunnel.
 
 5. **Start everything**, including Sync Gateway. The server waits until the Gateway is healthy.
@@ -118,8 +127,105 @@ A tablet that has drifted from the others (for example one that kept syncing to 
 
 These are two different things:
 
-- **Revoke** (Settings → Devices → **Manage…** → **Revoke device**) cuts the tablet off from this server almost immediately. Its notes stay in your library. The tablet isn't switched back to Onyx; it just can't sync anymore. To let it back in, connect it again with a new code.
+- **Revoke** (Settings → Devices → **Manage…** → **Revoke device**) cuts the tablet off from this server almost immediately. Its notes stay in your library. Revoking also closes that tablet's firmware and shop allowances, so it no longer keeps a door open in the [resolver](#optional-block-boox-with-alexandrias-resolver). The tablet isn't switched back to Onyx; it just can't sync anymore. To let it back in, connect it again with a new code.
 - **Return to Onyx**: use **Restore** in PowerSync on the tablet. That switches its sync back to the Onyx cloud and doesn't need this server. Revoke it here afterward if you're done with it.
+
+## What the Tablet Still Sends to BOOX
+
+Out of the box, a tablet that connects through PowerSync no longer talks to BOOX's log host or its firmware and configuration host. Alexandria answers both itself:
+
+- **Log host.** The tablet's log uploads go to `/api/v1/boox/log-sink` on your server. It answers every request with `204 No Content`, never reads the body, and stores nothing.
+- **Data host** (firmware checks and device configuration). Requests go to `/api/v1/boox/data` on your server, which answers `404` to all of them. It records the method and path of each distinct request (never the query, the body or the tablet's address), up to 100, and shows them in **Settings → Devices → BOOX privacy**. That list tells you what the tablet asks for, so you can see what fails. A firmware check on the tablet shows a failure while this is in place.
+- **The shop** is unchanged. The BOOX shop still lives at `push.boox.com`, and using it is a deliberate choice you make on the tablet.
+
+Tablets that are already connected get the new hosts when you choose **Update server endpoints** in PowerSync, followed by a restart of the tablet.
+
+**Upgrade the server before the app.** A new PowerSync refuses a server that still names BOOX's log host, so update Alexandria first and PowerSync second.
+
+To allow firmware checks again, turn on **Allow BOOX firmware & device configuration** in PowerSync's **Manage connection**. That points the tablet's data host back at BOOX, so restart the tablet after switching. A firmware update needs both the switch on and BOOX's firmware hosts reachable (with the resolver below, the switch opens them for you).
+
+## Optional: Block BOOX with Alexandria's Resolver
+
+Alexandria can run a small DNS-over-TLS resolver. You point the tablet's Android **Private DNS** at it, and every lookup under `boox.com` gets "no such name", so BOOX's own apps can't phone home even where PowerSync can't change their settings. Everything else is forwarded unchanged to your upstream resolvers. The resolver doesn't log queries. It keeps only counters (total, blocked, and blocked per name, capped at 256 names), which show up in `/metrics` and under **Settings → Devices → BOOX privacy**, so you can see which BOOX names are still being looked up.
+
+The default block list is `boox.com` and nothing else. Every BOOX hostname found in the traces so far (`push`, `en-data`, `en-lon`, `firmware`, `data`, `en-client`) sits under `boox.com`, and there's no evidence of other Onyx domains. Add more with `ALEXANDRIA_BOOX_RESOLVER_BLOCK` only when the counters show you a name that needs it.
+
+### Server setup
+
+1. Get a certificate that is valid for the resolver's hostname, for example `dns.example.com`, from a certificate authority the tablet trusts. Point that name at your server. Put the certificate and key in one directory the container can read, named `fullchain.pem` and `privkey.pem` (or set `ALEXANDRIA_BOOX_RESOLVER_CERT_NAME` and `ALEXANDRIA_BOOX_RESOLVER_KEY_NAME`).
+2. Add the resolver settings to `.env`. The resolver needs BOOX enabled, so `ALEXANDRIA_BOOX_ENABLED=true` must already be there:
+
+   ```sh
+   ALEXANDRIA_BOOX_RESOLVER_ENABLED=true
+   ALEXANDRIA_BOOX_RESOLVER_HOSTNAME=dns.example.com
+   ALEXANDRIA_BOOX_RESOLVER_TLS_DIR=/absolute/path/to/directory-with-certificate
+   ```
+
+   Optional settings (the defaults are in the right-hand column of the table below):
+
+   | Setting | Default | What it does |
+   |---|---|---|
+   | `ALEXANDRIA_BOOX_RESOLVER_HOST` and `_PORT` | `0.0.0.0` and `853` | Host address and port Compose publishes (inside the container it listens on `:8853`). |
+   | `ALEXANDRIA_BOOX_RESOLVER_UPSTREAMS` | the server's system resolver | Comma-separated upstreams. Plain DNS is `9.9.9.9:53`. DNS-over-TLS is `tls://dns.quad9.net`. |
+   | `ALEXANDRIA_BOOX_RESOLVER_BLOCK` | `boox.com` | Comma-separated domain suffixes to refuse. |
+   | `ALEXANDRIA_BOOX_RESOLVER_FIRMWARE_ALLOW` | `en-data.boox.com`, `firmware.boox.com` | Names the firmware switch opens. |
+   | `ALEXANDRIA_BOOX_RESOLVER_SHOP_ALLOW` | `push.boox.com` | Names the shop switch opens. |
+
+   An empty value means "use the default". If you run Alexandria outside Compose, the same names set the server directly, with `ALEXANDRIA_BOOX_RESOLVER_LISTEN_ADDR` (default `:853`), `ALEXANDRIA_BOOX_RESOLVER_CERT_FILE` and `ALEXANDRIA_BOOX_RESOLVER_KEY_FILE`. The resolver runs only in the `gateway` and `all` roles.
+3. Start it with `sh -c '. ./common.sh; compose up -d'`. A missing or unreadable certificate stops the server at startup. A renewed certificate is picked up within a minute of the file changing (checked once every 60 seconds), without a restart.
+4. **Firewall port 853.** The resolver answers anyone who can reach it, and there are no per-client limits. If the server is on the public internet, allow the port only from your own networks, such as your home address or your VPN.
+
+### Tablet setup
+
+1. Install the PowerSync build that supports this (0.5.0 or later).
+2. On a computer with the tablet attached, give PowerSync the permission to change Private DNS. This is a one-time step, and it can be undone by uninstalling the app:
+
+   ```sh
+   adb shell pm grant dev.aragonite.powersync.client android.permission.WRITE_SECURE_SETTINGS
+   ```
+
+   Without the grant, you can still set the same thing by hand: **Settings → Network → Private DNS → Private DNS provider hostname**, then enter the resolver's hostname.
+3. In PowerSync's **Manage connection**, find **Block BOOX on this tablet**. The hostname field is filled in from the server when you enroll or update endpoints. Check it, and choose **Turn on**.
+4. Choose **Test**. It checks that the tablet reaches your resolver and that BOOX names are refused.
+5. If you want to use the BOOX shop, turn on **Allow BOOX shop**. It opens `push.boox.com` for as long as any of your tablets has the switch on. Turn it off when you're done.
+
+The firmware switch only changes the server setting when the resolver isn't blocking BOOX. PowerSync says so: "BOOX is not blocked by this resolver. The firmware switch only changes the server setting."
+
+### The risk, and how to get out
+
+With Private DNS pointing at your resolver, **if the resolver is down, the tablet can't look up any name**, not just BOOX's. Keep the resolver as reliable as the server itself.
+
+The way out is **Off** in PowerSync's **Block BOOX on this tablet**. It works offline: it needs neither the server nor the network, because PowerSync saved the previous Private DNS setting before it changed anything and puts it back exactly. **Return to previous server** and **Suspend** restore Private DNS first, before anything else. If you change Private DNS by hand while the blocker is on, PowerSync never overwrites your choice, and warns you instead.
+
+Turn the blocker off before uninstalling PowerSync. Uninstalling doesn't undo the setting, and a tablet left pointing at a resolver that isn't there has no DNS. If it happens anyway, undo it by hand: **Settings → Network → Private DNS → Off**, or from a computer:
+
+```sh
+adb shell settings put global private_dns_mode off
+```
+
+### Alternative: your own Pi-hole or AdGuard Home
+
+You can use any DNS-over-TLS resolver as the Private DNS host, such as your own Pi-hole or AdGuard Home with a BOOX block rule. Then PowerSync's firmware switch can't open the firmware hosts, because Alexandria isn't the one answering: allow `en-data.boox.com` and `firmware.boox.com` in that resolver yourself when you want firmware checks.
+
+## Install the Fork
+
+The PowerSync fork keeps the same application id as the official app, so the two can never be installed together. If the official app is already enrolled on a tablet, open it and use **Return to previous server** first, then uninstall it, and install the fork. The fork is signed with a different key, so it can't be installed over the official app anyway.
+
+Keep `/sdcard/onyx_test_server` on the tablet, and keep PowerSync unfrozen: freezing it stops it from restoring the tablet.
+
+## Test Without BOOX's Servers
+
+This checks that a tablet can work with BOOX unreachable. Do it on a spare or well-backed-up tablet first.
+
+1. Make a Notes backup.
+2. Turn on the resolver on the server, as above.
+3. Set Private DNS on the tablet by hand (**Settings → Network → Private DNS**), using the resolver's hostname.
+4. Confirm that `*.boox.com` is blocked, for example with PowerSync's **Test**, or by checking that the blocked counter under **Settings → Devices → BOOX privacy** grows.
+5. Install the fork and enroll.
+6. Confirm the connection and a sync.
+7. Reboot the tablet and confirm again.
+
+Two things are still unproven on real hardware: whether the BOOX sync service signs in and switches without ever fetching BOOX's cluster index, and whether its later automatic refreshes keep your custom entry while BOOX is unreachable. If the index can't be refreshed but the entry PowerSync wrote reads back identical, PowerSync carries on and notes `refresh unavailable, using written entry` in its journal.
 
 ## Everyday Use
 

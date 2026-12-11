@@ -1,0 +1,18 @@
+# Optional DNS-over-TLS resolver inside Alexandria (see docs/guide/boox.md).
+# Enabled by ALEXANDRIA_BOOX_RESOLVER_ENABLED=true next to ALEXANDRIA_BOOX_ENABLED=true.
+# Empty values fall back to the binary's defaults.
+services:
+  alexandria:
+    environment:
+      ALEXANDRIA_BOOX_RESOLVER_HOSTNAME: ${ALEXANDRIA_BOOX_RESOLVER_HOSTNAME:?Set the resolver hostname the certificate is valid for}
+      ALEXANDRIA_BOOX_RESOLVER_LISTEN_ADDR: ":8853"
+      ALEXANDRIA_BOOX_RESOLVER_CERT_FILE: /run/secrets/boox-resolver/${ALEXANDRIA_BOOX_RESOLVER_CERT_NAME:-fullchain.pem}
+      ALEXANDRIA_BOOX_RESOLVER_KEY_FILE: /run/secrets/boox-resolver/${ALEXANDRIA_BOOX_RESOLVER_KEY_NAME:-privkey.pem}
+      ALEXANDRIA_BOOX_RESOLVER_UPSTREAMS: ${ALEXANDRIA_BOOX_RESOLVER_UPSTREAMS:-}
+      ALEXANDRIA_BOOX_RESOLVER_BLOCK: ${ALEXANDRIA_BOOX_RESOLVER_BLOCK:-}
+      ALEXANDRIA_BOOX_RESOLVER_FIRMWARE_ALLOW: ${ALEXANDRIA_BOOX_RESOLVER_FIRMWARE_ALLOW:-}
+      ALEXANDRIA_BOOX_RESOLVER_SHOP_ALLOW: ${ALEXANDRIA_BOOX_RESOLVER_SHOP_ALLOW:-}
+    volumes:
+      - ${ALEXANDRIA_BOOX_RESOLVER_TLS_DIR:?Set the directory holding the resolver certificate and key}:/run/secrets/boox-resolver:ro
+    ports:
+      - "${ALEXANDRIA_BOOX_RESOLVER_HOST:-0.0.0.0}:${ALEXANDRIA_BOOX_RESOLVER_PORT:-853}:8853"

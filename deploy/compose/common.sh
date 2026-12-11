@@ -18,6 +18,10 @@ fi
 export ALEXANDRIA_BACKUP_DIR=${ALEXANDRIA_BACKUP_DIR:-./backups}
 
 select_compose() {
+    if [ "${ALEXANDRIA_BOOX_RESOLVER_ENABLED:-false}" = true ] && [ "${ALEXANDRIA_BOOX_ENABLED:-false}" != true ]; then
+        echo "ALEXANDRIA_BOOX_RESOLVER_ENABLED needs ALEXANDRIA_BOOX_ENABLED=true" >&2
+        return 1
+    fi
     [ -z "${_alexandria_compose_command:-}" ] || return 0
     if [ -n "${COMPOSE:-}" ]; then
         _alexandria_compose_command=$COMPOSE
@@ -47,15 +51,21 @@ engine() {
 }
 
 compose() {
+    if [ "${ALEXANDRIA_BOOX_RESOLVER_ENABLED:-false}" = true ] && [ "${ALEXANDRIA_BOOX_ENABLED:-false}" != true ]; then
+        echo "ALEXANDRIA_BOOX_RESOLVER_ENABLED needs ALEXANDRIA_BOOX_ENABLED=true" >&2
+        return 1
+    fi
     if [ "${ALEXANDRIA_OLLAMA_ENABLED:-false}" = true ]; then
         set -- --profile embeddings "$@"
     fi
     if [ "${ALEXANDRIA_BOOX_ENABLED:-false}" = true ]; then
+        _alexandria_resolver=
+        [ "${ALEXANDRIA_BOOX_RESOLVER_ENABLED:-false}" != true ] || _alexandria_resolver='-f boox-resolver.yml'
         if [ -n "${ALEXANDRIA_DATA_DIR:-}" ]; then
             : "${ALEXANDRIA_COUCHBASE_DIR:?Set ALEXANDRIA_COUCHBASE_DIR for native BOOX}"
-            set -- --profile boox -f compose.yml -f boox.yml -f data-dir.yml -f boox-data-dir.yml "$@"
+            set -- --profile boox -f compose.yml -f boox.yml -f data-dir.yml -f boox-data-dir.yml $_alexandria_resolver "$@"
         else
-            set -- --profile boox -f compose.yml -f boox.yml "$@"
+            set -- --profile boox -f compose.yml -f boox.yml $_alexandria_resolver "$@"
         fi
     elif [ -n "${ALEXANDRIA_DATA_DIR:-}" ]; then
         set -- -f compose.yml -f data-dir.yml "$@"
